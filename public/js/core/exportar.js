@@ -1,8 +1,6 @@
 // Exportación a CSV y XLSX. El XLSX se arma a mano (OOXML mínimo) para no depender de
 // librerías pesadas; zipSync (fflate) se inyecta para funcionar en navegador y Node.
-import { COMPONENTES, etiquetaTotal, resumenDe } from './agregacion.js';
-
-const ETIQUETAS = { total: 'Total', hombres: 'Hombres', mujeres: 'Mujeres' };
+import { columnasConDatos, componentesPresentes, etiquetaTotal, etiquetasComponentes, resumenDe } from './agregacion.js';
 
 /** Valor exportable de una celda: número, código del INEGI o vacío. */
 export const valorExportable = (celda) => (celda == null ? '' : celda.v ?? celda.c ?? '');
@@ -14,14 +12,17 @@ const conTotal = (s, unidad = etiquetaTotal(s.nivel)) => (s.filas.some((f) => f.
 
 /** Formato largo: una fila por serie × unidad × categoría, empezando por el total de cada serie. */
 export function filasLargas(series) {
-  const filas = [['Variable', 'Tipo', 'Nivel', 'Año', 'Periodo de referencia', 'Fuente', 'Desagregación', 'Clave', 'Estado/Institución', 'Categoría', 'Total', 'Hombres', 'Mujeres', 'Observaciones']];
+  // Las columnas de componentes se omiten si ninguna serie exportada trae ese desglose.
+  const comps = componentesPresentes(series);
+  const etiquetas = etiquetasComponentes(series);
+  const filas = [['Variable', 'Tipo', 'Nivel', 'Año', 'Periodo de referencia', 'Fuente', 'Fórmula', 'Desagregación', 'Clave', 'Estado/Institución', 'Categoría', ...comps.map((c) => etiquetas[c] ?? c), 'Observaciones']];
   for (const s of series) {
     for (const f of conTotal(s)) {
-      const parcial = COMPONENTES.some((c) => f[c]?.p);
+      const parcial = comps.some((c) => f[c]?.p);
       filas.push([
-        s.nombre, s.tipo, s.nivel, s.anio ?? '', s.periodo ?? '', s.fuente ?? '', s.desagregacion ?? '',
+        s.nombre, s.tipo, s.nivel, s.anio ?? '', s.periodo ?? '', s.fuente ?? '', s.formula ?? '', s.desagregacion ?? '',
         f.clave, f.unidad, f.categoria ?? '',
-        valorExportable(f.total), valorExportable(f.hombres), valorExportable(f.mujeres),
+        ...comps.map((c) => valorExportable(f[c])),
         parcial ? 'Suma parcial: hay registros NSS/ND/NP' : '',
       ]);
     }
@@ -31,8 +32,9 @@ export function filasLargas(series) {
 
 /** Formato ancho ("Crear tabla"): fila de total y una fila por unidad; una columna por serie y componente. */
 export function filasAnchas(series) {
+  const etiquetas = etiquetasComponentes(series);
   const columnas = series.flatMap((s) =>
-    COMPONENTES.filter((c) => s.filas.some((f) => f[c] != null)).map((c) => ({ s, c, titulo: `${s.nombre} (${ETIQUETAS[c]})` })),
+    columnasConDatos(s).map((c) => ({ s, c, titulo: `${s.nombre} (${etiquetas[c] ?? c})` })),
   );
   const niveles = new Set(series.map((s) => s.nivel));
   const unidadTotal = etiquetaTotal(niveles.size === 1 ? series[0].nivel : null);

@@ -84,7 +84,7 @@ test('guardar series exige administrador vigente, mismo origen y datos válidos'
   assert.equal(ok.status, 201);
   const { guardadas: [g] } = await ok.json();
   assert.equal(guardadas[0].extra, undefined);
-  assert.deepEqual(guardadas[0].resumen, { total: { v: 10, c: null, p: false }, hombres: null, mujeres: null });
+  assert.deepEqual(guardadas[0].resumen, { total: { v: 10, c: null, p: false }, hombres: null, mujeres: null, no_especificado: null });
   assert.deepEqual(guardadas[0].filas[0].mujeres, { v: null, c: 'NA', p: false });
   // Lectura pública
   assert.equal((await (await pedir('/api/series')).json()).length, 1);
@@ -95,6 +95,36 @@ test('guardar series exige administrador vigente, mismo origen y datos válidos'
   assert.equal((await pedir(`/api/series/${g.id}`, { metodo: 'DELETE', cookie })).status, 403);
   esAdmin = true;
   assert.equal((await pedir(`/api/series/${g.id}`, { metodo: 'DELETE', cookie })).status, 204);
+});
+
+test('guarda las columnas propias de una serie de encuesta y rechaza las mal formadas', async () => {
+  const cookie = await iniciar();
+  const encuesta = {
+    tipo: 'variable', nombre: '¿Confía en el gobierno?', nivel: 'Estatal', anio: 2025,
+    desglose: [{ clave: 'si', etiqueta: 'Sí' }, { clave: 'no', etiqueta: 'No' }],
+    resumen: { total: { v: 650 }, si: { v: 400 }, no: { v: 200 }, hombres: { v: 1 } },
+    filas: [{ clave: '01', unidad: 'Aguascalientes', total: { v: 350 }, si: { v: 100 }, no: { v: 200 }, mujeres: { v: 7 } }],
+  };
+  const r = await pedir('/api/series', { metodo: 'POST', cuerpo: { series: [encuesta] }, cookie, origen: base });
+  assert.equal(r.status, 201);
+  const [guardada] = guardadas;
+  assert.deepEqual(guardada.desglose, [{ clave: 'si', etiqueta: 'Sí' }, { clave: 'no', etiqueta: 'No' }]);
+  assert.deepEqual(guardada.filas[0].si, { v: 100, c: null, p: false });
+  // Las columnas clásicas no se cuelan en una serie que no las declara.
+  assert.equal(guardada.filas[0].mujeres, undefined);
+  assert.equal(guardada.resumen.hombres, undefined);
+  assert.deepEqual(Object.keys(guardada.resumen), ['total', 'si', 'no']);
+  // Claves no escribibles en una fórmula, repetidas o que chocan con los campos de la fila.
+  for (const desglose of [
+    [{ clave: 'Sí', etiqueta: 'Sí' }],
+    [{ clave: 'si', etiqueta: 'Sí' }, { clave: 'si', etiqueta: 'Otra' }],
+    [{ clave: 'unidad', etiqueta: 'Unidad' }],
+    [{ clave: 'total', etiqueta: 'Total' }],
+    [{ clave: 'si' }],
+  ]) {
+    const mala = await pedir('/api/series', { metodo: 'POST', cuerpo: { series: [{ ...encuesta, desglose }] }, cookie, origen: base });
+    assert.equal(mala.status, 400, JSON.stringify(desglose));
+  }
 });
 
 test('rechaza JSON mal formado, tipo de contenido incorrecto y envíos demasiado grandes', async () => {

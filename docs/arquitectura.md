@@ -11,9 +11,11 @@ Navegador (perfil usuario y administrador)                 Servidor Node.js (Exp
 ┌──────────────────────────────────────────────┐            ┌──────────────────────────────┐
 │ app.js (interfaz)                            │  estáticos │ public/ (HTML, CSS, JS, mapa) │
 │   ├─ procesador.js ──► Web Worker            │◄───────────│ /vendor/fflate.js             │
-│   │     └─ core/: zip, csv, inegi, agregación │            │                              │
-│   ├─ core/indicadores.js, exportar.js        │  JSON      │ /api/sesion  (Supabase Auth)  │
-│   ├─ mapa.js (SVG coroplético)               │───────────►│ /api/series  (tabla series)   │
+│   │     └─ core/: zip, csv, inegi, encig,    │            │                              │
+│   │              agregación                  │            │                              │
+│   ├─ core/indicadores.js, viabilidad.js,     │  JSON      │ /api/sesion  (Supabase Auth)  │
+│   │         exportar.js                      │            │ /api/series  (tabla series)   │
+│   ├─ mapa.js (SVG coroplético)               │───────────►│                              │
 │   └─ caché temporal: sessionStorage          │            └──────────────┬───────────────┘
 └──────────────────────────────────────────────┘                           │ HTTPS (service_role)
           El ZIP nunca sale del navegador                          ┌───────▼────────┐
@@ -27,7 +29,10 @@ Navegador (perfil usuario y administrador)                 Servidor Node.js (Exp
 |---|---|---|
 | Dónde se procesa | En el navegador, dentro de un Web Worker | Costo de servidor casi nulo, escala con el número de personas, privacidad (el archivo no se sube) y sin exposición del servidor a ZIP maliciosos. La página no se congela. |
 | Núcleo | Módulos ES puros en `public/js/core/` | El mismo código corre en el navegador y en Node (pruebas). Sin paso de compilación. |
-| Memoria | El worker conserva solo el ZIP comprimido (≈1–6 MB por paquete) y descomprime cada tabla bajo demanda; caché LRU de 4 tablas parseadas; límite de 250 MB por sesión | Un paquete descomprimido pesa hasta ~60 MB; mantenerlo entero no es necesario. |
+| Vocabulario de columnas | `public/js/core/columnas.js`, sin dependencias, lo importan los lectores, la agregación y `src/validacion.js` | Una clave de columna que el navegador sabe construir tiene que ser una que el servidor sepa guardar: con dos listas separadas, un desfase solo se nota como un 400 al guardar. La lista blanca del servidor sigue siendo suya; lo único compartido es el vocabulario. |
+| Memoria | El worker conserva solo el ZIP comprimido (≈1–30 MB por paquete) y descomprime cada tabla bajo demanda; caché LRU de 4 tablas parseadas; límite de 250 MB por sesión | Un censo descomprimido pesa hasta ~60 MB y una encuesta ~565 MB; mantenerlos enteros no es necesario. |
+| Columnas de una variable | Una serie declara su propio `desglose` ([{clave, etiqueta}]); sin él usa las clásicas (total, hombres, mujeres, no especificado) | Toda desagregación que la fuente trae en columnas se queda en columnas, no se parte en variables sueltas: las respuestas de una pregunta de encuesta (Sí, No…) y las categorías de una tabla de censo (tipo de sanción, rango de edad…), igual que hombres y mujeres. La clave de cada columna se puede escribir en una fórmula (`A.si`, `A.amonestacion_publica`). |
+| Microdatos | Los CSV de encuesta (hasta 222 MB) se recorren por trozos de 4 MB, acumulando por grupo, y las variables que comparten archivo se calculan en una sola pasada | Convertir 222 MB a un solo texto costaría el doble de memoria; recorrer dos veces el archivo, el doble de tiempo. |
 | ZIP | fflate 0.8.3 (≈ 22 kB comprimido) con límites de entradas, tamaño y razón de compresión | 0.8.0–0.8.2 tienen un bucle infinito con ZIP64 malformados (GHSA-px8p-9vwx-vf98). |
 | Caché del perfil usuario | `sessionStorage` (se borra al cerrar la pestaña) | "Procesar temporalmente sin persistir": nada se guarda en el servidor. |
 | Persistencia del administrador | Tabla `series` en Supabase, valores en JSONB, `upsert` por nombre+nivel+año+desagregación | Cada serie se guarda y lee completa, de forma atómica; volumen pequeño (agregados, no microdatos). |
@@ -38,6 +43,7 @@ Navegador (perfil usuario y administrador)                 Servidor Node.js (Exp
 | Mapa | SVG pre-proyectado de Natural Earth (dominio público), 39 kB | Sin librerías de mapas ni teselas externas; descarga SVG/PNG idéntica a la pantalla. |
 | Exportación | CSV (UTF-8 con BOM) y XLSX generado a mano (OOXML mínimo) | Sin dependencias pesadas; textos como cadenas en línea, nunca como fórmulas. |
 | Fórmulas | Analizador descendente recursivo propio, sin `eval` | Seguridad (sin ejecución de código) y mensajes de error en español. |
+| Evaluación de viabilidad | Los diez criterios, la escala y el puntaje viven en `core/viabilidad.js`, sin DOM; las evaluaciones se guardan en la caché de la pestaña y se descargan en CSV/Excel | El cálculo se puede probar en Node y la metodología queda en un solo lugar, citable y actualizable. No se guarda en la base de datos: la tabla `series` guarda series de datos, no evaluaciones. |
 
 ## Supuestos (revisar si no aplican)
 
@@ -57,8 +63,10 @@ Navegador (perfil usuario y administrador)                 Servidor Node.js (Exp
    Se rotula "Estados Unidos Mexicanos" (estatal) o "Total federal", y encabeza las descargas
    (clave `TOTAL`).
 6. **Indicadores**: se calculan sobre el **total agregado** de cada variable y, por separado, con
-   los subtotales de hombres y de mujeres (no observación por observación). Con `A.mujeres`,
-   `A.total`… el resultado es un solo valor (columna Total). Si todas las variables son
+   cada una de sus columnas (no observación por observación). Con `A.mujeres`, `A.total`,
+   `A.amonestacion_publica`… el resultado es un solo valor (columna Total). El diálogo lista las
+   columnas de cada variable como fichas que se escriben solas en la fórmula donde está el cursor:
+   una clave como `amonestacion_publica` no se adivina, se reconoce. Si todas las variables son
    estatales se puede marcar «Calcular también por entidad federativa»: se emparejan filas por
    entidad y categoría, lo que habilita el mapa; la tarjeta sigue mostrando el valor calculado
    sobre los totales (se guarda en `resumen`, porque sumar porcentajes o tasas por entidad no

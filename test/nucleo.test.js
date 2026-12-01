@@ -7,9 +7,7 @@ import { ErrorPaquete, construirVariables, tituloCorto } from '../public/js/core
 import { Paquete } from '../public/js/core/paquete.js';
 import { claveEntidad } from '../public/js/core/entidades.js';
 import { interpretarManual } from '../public/js/core/manual.js';
-import { paqueteEstatal, paqueteFederal } from './fixtures.js';
-
-const celda = (v, c = null, p = false) => ({ v, c, p });
+import { celda, paqueteEstatal, paqueteFederal } from './fixtures.js';
 
 test('parseCsv: comillas, comillas escapadas, CRLF, BOM y líneas vacías', () => {
   const t = '﻿a,b,c\r\n1,"x, y","di ""hola"""\r\n\r\n2,,\n3,"multi\nlínea",z';
@@ -36,42 +34,49 @@ test('estructura CNGE: metadatos, tablas, nivel, periodo y advertencia por tabla
   assert.deepEqual(t.dimensiones.map((d) => d.columna), ['nombre1']);
 });
 
-test('agrupa columnas por sexo según la descripción del diccionario', () => {
+test('las categorías de una tabla son columnas de una variable, una por sexo', () => {
   const { estructura: e } = new Paquete(paqueteEstatal(), unzipSync);
   const vars = e.tablas[0].variables;
-  const por = Object.fromEntries(vars.map((v) => [v.etiqueta, v.columnas]));
-  assert.deepEqual(por.Total, { total: 'regtt', hombres: 'reg1', mujeres: 'reg2' });
-  assert.deepEqual(por.Confianza, { total: 'regs1', hombres: 'reg3', mujeres: 'reg4' });
-  assert.deepEqual(por.Ocupadas, { hombres: 'reg5', mujeres: 'reg6' });
-  assert.ok(por['Número de registros']);
+  // Antes había una variable por categoría (Total, Confianza, Ocupadas); ahora una por sexo.
+  assert.deepEqual(vars.map((v) => v.id), ['m1s1p9:regtt', 'm1s1p9:reg1', 'm1s1p9:reg2', 'm1s1p9:regnt', 'm1s1p9:#registros']);
+  const [total, hombres, , noEspecificado] = vars;
+  assert.deepEqual(hombres.desglose, [{ clave: 'confianza', etiqueta: 'Confianza' }, { clave: 'ocupadas', etiqueta: 'Ocupadas' }]);
+  assert.deepEqual(hombres.columnas, { total: 'reg1', confianza: 'reg3', ocupadas: 'reg5' });
+  // La fuente no publica el total de "Ocupadas": no se inventa sumando sus sexos, no tiene columna.
+  assert.deepEqual(total.columnas, { total: 'regtt', confianza: 'regs1' });
+  assert.equal(total.etiqueta, 'Total (columnas: Confianza)');
+  assert.equal(hombres.nombre, 'Personal adscrito a las instituciones de la Administración Pública, según régimen de contratación y sexo – Hombres');
+  // "Total - No especificado" es el tercer sexo, no una categoría más
+  assert.deepEqual(noEspecificado.columnas, { total: 'regnt', confianza: 'reg7', ocupadas: 'reg8' });
   const marcas = e.tablas[1].variables.find((v) => v.columnas.total === 'medpre1');
   assert.match(marcas.etiqueta, /registros marcados/);
 });
 
 test('en columnas de marca, «Mujeres» es una categoría y no un sexo', () => {
   const marca = '1, NA, NSS, ND, NP, NULL';
-  const vars = construirVariables('m1s3p7', 'Programas', [
+  const [v] = construirVariables('m1s3p7', 'Programas', [
     { columna: 'gpovul1', descripcion: 'Grupo vulnerable - Mujeres', codigo: marca },
     { columna: 'gpovul2', descripcion: 'Grupo vulnerable - Juventudes', codigo: marca },
   ]);
-  assert.deepEqual(vars.slice(0, 2).map((v) => [v.etiqueta, v.columnas]), [
-    ['Grupo vulnerable - Mujeres (registros marcados)', { total: 'gpovul1' }],
-    ['Grupo vulnerable - Juventudes (registros marcados)', { total: 'gpovul2' }],
-  ]);
+  assert.equal(v.etiqueta, 'Grupo vulnerable (registros marcados) (columnas: Mujeres · Juventudes)');
+  // La columna no se puede llamar «mujeres»: ese nombre es el del sexo en las demás variables.
+  assert.deepEqual(v.desglose, [{ clave: 'mujeres_2', etiqueta: 'Mujeres' }, { clave: 'juventudes', etiqueta: 'Juventudes' }]);
+  // El rubro no tiene total publicado: solo sus columnas (la columna Total queda en "—").
+  assert.deepEqual(v.columnas, { mujeres_2: 'gpovul1', juventudes: 'gpovul2' });
 });
 
 test('agrega por entidad: orden de columnas distinto, fila TOTAL excluida, códigos y sumas parciales', () => {
   const p = new Paquete(paqueteEstatal(), unzipSync);
-  const [total, confianza, ocupadas, registros] = p.calcular('m1s1p9', ['m1s1p9:regtt', 'm1s1p9:regs1', 'm1s1p9:reg5', 'm1s1p9:#registros']);
+  const [total, hombres, registros] = p.calcular('m1s1p9', ['m1s1p9:regtt', 'm1s1p9:reg1', 'm1s1p9:#registros']);
   assert.deepEqual(total.filas.map((f) => [f.clave, f.unidad]), [['01', 'Aguascalientes'], ['02', 'Baja California'], ['09', 'Ciudad de México']]);
   assert.deepEqual(total.filas[0].total, celda(138));
-  assert.deepEqual(total.filas[0].hombres, celda(76));
   assert.deepEqual(total.filas[1].total, celda(null, 'NA')); // solo NA
   assert.deepEqual(total.filas[2].total, celda(10)); // la fila TOTAL no se duplica
-  assert.deepEqual(confianza.filas[0].total, celda(51, null, true)); // 51 + NSS → parcial
-  assert.equal(ocupadas.filas[0].total, null); // la fuente no trae total
-  assert.deepEqual(ocupadas.filas[0].mujeres, celda(6));
-  assert.deepEqual(ocupadas.filas[2].hombres, celda(null)); // vacío
+  assert.deepEqual(total.filas[0].confianza, celda(51, null, true)); // 51 + NSS → parcial
+  assert.equal(total.filas[0].ocupadas, undefined); // la fuente no publica su total
+  assert.deepEqual(hombres.filas[0].total, celda(76));
+  assert.deepEqual(hombres.filas[0].ocupadas, celda(4));
+  assert.deepEqual(hombres.filas[2].ocupadas, celda(null)); // vacío
   assert.deepEqual(registros.filas.map((f) => f.total.v), [2, 1, 1]);
 });
 
@@ -109,6 +114,16 @@ test('acepta ZIP con carpeta contenedora y archivos en Windows-1252', () => {
   const p = new Paquete(paqueteEstatal({ prefijo: 'descarga/', codificar: latin1 }), unzipSync);
   assert.equal(p.estructura.tablas[0].unidad.tipo, 'estado');
   assert.equal(p.estructura.catalogos.cve_ent['9'], 'Ciudad de México');
+});
+
+// El CNGF 2023 y 2024 publican el ZIP con rutas "conjunto_de_datos\0_indice_cngf2024.csv".
+test('acepta ZIP con rutas separadas por backslash (CNGF 2023 y 2024)', () => {
+  const p = new Paquete(paqueteEstatal({ separador: '\\' }), unzipSync);
+  // Mismo resultado que con "/": solo advierte de la tabla que el propio índice deja sin archivos.
+  assert.deepEqual(p.estructura.advertencias, new Paquete(paqueteEstatal(), unzipSync).estructura.advertencias);
+  assert.equal(p.estructura.tablas.length, 2);
+  const [s] = p.calcular('m1s1p9', ['m1s1p9:regtt']);
+  assert.equal(s.filas.find((f) => f.clave === '01').total.v, 138);
 });
 
 test('rechaza ZIP ajenos, dañados o con compresión anómala', () => {

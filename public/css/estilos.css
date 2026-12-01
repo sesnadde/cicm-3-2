@@ -75,10 +75,7 @@ code { background: #f1f2f4; padding: 1px 6px; border-radius: 6px; font-family: v
 .nav-boton:hover { background: rgb(255 255 255 / 0.12); }
 .nav-boton:focus-visible { outline-color: #fff; }
 .perfil { position: relative; }
-.perfil-boton {
-  font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
-  background: rgb(255 255 255 / 0.12); border-color: rgb(255 255 255 / 0.22);
-}
+/* Mismo aspecto que «Series guardadas»: en el encabezado no hay pastillas, solo texto. */
 .perfil-boton::after {
   content: ""; width: 6px; height: 6px; margin: -3px 2px 0 2px;
   border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform 0.15s;
@@ -100,10 +97,6 @@ code { background: #f1f2f4; padding: 1px 6px; border-radius: 6px; font-family: v
 /* Inicio: presentación, instrucciones y zona de carga */
 .inicio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(32px, 5vw, 72px); padding-top: 16px; }
 .inicio-carga { display: flex; flex-direction: column; }
-.antetitulo {
-  display: inline-block; margin: 0 0 14px; padding: 4px 12px; border-radius: 99px;
-  background: var(--tinte); color: var(--carmesi); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.02em;
-}
 .titulo-inicio {
   font-family: var(--fuente-titulos); font-weight: 650; font-size: clamp(1.9rem, 3.4vw, 2.7rem);
   line-height: 1.12; letter-spacing: -0.025em; margin: 0 0 16px; text-wrap: balance;
@@ -113,15 +106,17 @@ code { background: #f1f2f4; padding: 1px 6px; border-radius: 6px; font-family: v
   font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--tenue-2); margin: 0 0 16px;
 }
-.instrucciones { list-style: none; counter-reset: paso; margin: 0; padding: 0; max-width: 560px; }
-.instrucciones li { counter-increment: paso; position: relative; padding: 2px 0 20px 46px; color: #3e4146; }
-.instrucciones li:last-child { padding-bottom: 0; }
-.instrucciones li::before {
+/* Los selectores van a hijos directos: el <li> es el ancla de su globo de ayuda y no debe
+   compartir el círculo ni el contador «paso» con las listas que el globo lleva dentro. */
+.instrucciones { list-style: none; counter-reset: paso; margin: 0 0 32px; padding: 0; max-width: 560px; }
+.instrucciones > li { counter-increment: paso; position: relative; padding: 3px 0 22px 46px; color: #3e4146; }
+.instrucciones > li:last-child { padding-bottom: 0; }
+.instrucciones > li::before {
   content: counter(paso); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%;
   display: grid; place-items: center; background: var(--superficie); border: 1px solid var(--linea); box-shadow: var(--sombra-sm);
   color: var(--carmesi); font-size: 0.8rem; font-weight: 700;
 }
-.instrucciones li:not(:last-child)::after { content: ""; position: absolute; left: 14px; top: 34px; bottom: 6px; width: 1px; background: var(--linea); }
+.instrucciones > li:not(:last-child)::after { content: ""; position: absolute; left: 14px; top: 34px; bottom: 6px; width: 1px; background: var(--linea); }
 .instrucciones strong { color: var(--tinta); }
 
 .zona-carga {
@@ -204,6 +199,18 @@ button { font: inherit; }
 .tabla-datos .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tabla-datos .col-check { width: 48px; padding-left: 16px; }
 .tabla-datos .col-accion { width: 48px; padding: 4px 10px 4px 0; text-align: right; }
+/* Con muchas columnas, el icono de eliminar se iba fuera de la vista y había que recorrer toda
+   la tabla para alcanzarlo: su columna queda anclada al borde derecho. Cada fila trae su propia
+   celda de acciones (aunque esté vacía) para que nada pase por debajo de la columna anclada. */
+#tabla-trabajo .col-accion { position: sticky; right: 0; z-index: 2; padding-right: 12px; padding-left: 8px; }
+/* El encabezado también está anclado (arriba): va por encima de las celdas de acciones para que
+   al bajar no se le monten, y su propia esquina por encima del resto del encabezado. */
+#tabla-trabajo thead th { z-index: 3; }
+#tabla-trabajo thead .col-accion { z-index: 4; }
+/* La sombra solo aparece cuando queda tabla por recorrer (app.js marca `.desplazada`), así que
+   sin desplazamiento la columna se ve como cualquier otra. */
+.desplazada #tabla-trabajo .col-accion { box-shadow: -10px 0 10px -10px rgb(25 27 31 / 0.22); }
+.desplazada #tabla-trabajo thead .col-accion { box-shadow: inset 0 -1px 0 var(--linea), -10px 0 10px -10px rgb(25 27 31 / 0.22); }
 .tabla-datos input[type="checkbox"] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--carmesi); cursor: pointer; }
 .serie-cabecera td { background: var(--superficie); transition: background 0.15s; }
 .serie-cabecera:hover td { background: #fcfcfd; }
@@ -215,10 +222,11 @@ button { font: inherit; }
 .serie-acciones { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .serie-acciones.izq { justify-content: flex-start; }
 .serie-cabecera .total-serie { font-weight: 600; }
-.etiqueta-tipo { display: inline-block; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.02em; padding: 1px 8px; border-radius: 99px; margin-left: 8px; vertical-align: 1px; }
-.etiqueta-tipo.indicador { background: #e3f1ee; color: var(--verde); }
-.etiqueta-tipo.manual { background: #f6eedd; color: var(--oro-texto); }
-.etiqueta-tipo.guardada { background: #f4e6ec; color: var(--vino); }
+/* Tipo de serie: texto sencillo, sin fondo ni forma de pastilla. */
+.etiqueta-tipo { display: inline; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.01em; margin-left: 8px; }
+.etiqueta-tipo.indicador { color: var(--verde); }
+.etiqueta-tipo.manual { color: var(--oro-texto); }
+.etiqueta-tipo.guardada { color: var(--vino); }
 #tabla-trabajo .fila-valor td { background: var(--superficie-2); font-size: 0.86rem; padding-top: 7px; padding-bottom: 7px; }
 .fila-valor:hover td, #tabla-trabajo .fila-valor:hover td { background: #f2f2f4; }
 .fila-valor .categoria { color: var(--tenue); }
@@ -268,6 +276,84 @@ select.campo {
   background: var(--superficie) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c5f64' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 16px;
 }
 input[type="search"].campo { padding-left: 38px; background: var(--superficie) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d8086' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 12px center / 16px; }
+.buscar-trabajo { max-width: 520px; margin: 4px 0 10px; }
+
+/* Ayuda contextual del inicio: un icono «?» abre el globo con el detalle del paso,
+   de modo que la pantalla solo muestre la línea que hace falta para avanzar. */
+.globo-boton {
+  display: inline-grid; place-items: center; width: 19px; height: 19px; padding: 0; vertical-align: -3px;
+  background: var(--superficie-2); color: var(--tenue); border: 1px solid var(--borde); border-radius: 50%;
+  font-size: 0.74rem; font-weight: 700; line-height: 1; cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.globo-boton:hover { background: var(--tinte); color: var(--carmesi); border-color: var(--carmesi); }
+.globo-boton[aria-expanded="true"] { background: var(--carmesi); color: #fff; border-color: var(--carmesi); }
+/* `top` lo fija app.js justo bajo la línea del icono, para que el globo cuelgue de él
+   y no del final del paso (los pasos no miden lo mismo). */
+.globo {
+  position: absolute; left: 46px; right: 0; top: 100%; z-index: 40; padding: 16px 18px;
+  font-size: 0.86rem; color: var(--tenue); background: var(--superficie);
+  border: 1px solid var(--linea); border-radius: 14px; box-shadow: var(--sombra-md); animation: aparecer 0.16s ease-out;
+}
+/* La punta apunta al icono que abrió el globo: app.js fija --punta al abrirlo. */
+.globo::before {
+  content: ""; position: absolute; top: -5px; left: var(--punta, 20px); width: 9px; height: 9px; background: var(--superficie);
+  border-left: 1px solid var(--linea); border-top: 1px solid var(--linea); border-radius: 2px 0 0 0; transform: rotate(45deg);
+}
+.globo-titulo { font-family: var(--fuente-titulos); font-size: 0.95rem; font-weight: 650; color: var(--tinta); margin: 0 0 10px; }
+.globo p { margin: 0; }
+.globo strong { color: var(--tinta); }
+.globo .globo-nota { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--linea); }
+.globo-pasos { margin: 0; padding-left: 20px; }
+.globo-pasos li { margin-bottom: 7px; }
+.globo-pasos li:last-child { margin-bottom: 0; }
+
+/* Término del oficio: su definición cabe en un globo de una línea (ratón, teclado o toque). */
+.termino {
+  padding: 0; background: none; border: 0; border-bottom: 1px dashed var(--borde-hover);
+  color: inherit; font: inherit; cursor: help;
+}
+.termino:hover { color: var(--carmesi); border-bottom-color: var(--carmesi); }
+
+/* Ejemplos de indicadores (pantalla de inicio) */
+.entrada-corta { font-size: 0.92rem; margin: 0 0 12px; max-width: 560px; }
+.ejemplos-indicador { margin: 0 0 10px; padding-left: 20px; font-size: 0.9rem; max-width: 560px; }
+.ejemplos-indicador li { margin-bottom: 7px; }
+.mas-ejemplos { max-width: 560px; }
+
+/* Plantillas de fórmula en el diálogo de indicador */
+.plantillas-titulo { margin: 10px 0 6px; font-size: 0.86rem; font-weight: 500; color: var(--tenue); }
+.plantillas { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 8px; }
+.plantillas code { font-family: var(--mono); font-size: 0.82em; margin-left: 5px; opacity: 0.75; }
+
+/* Definición de un indicador: a qué variable corresponde cada letra de su fórmula */
+.fila-definicion td { background: var(--superficie-2); }
+.definicion-titulo { margin: 4px 0 8px; font-size: 0.86rem; font-weight: 600; }
+.definicion-titulo code { font-family: var(--mono); font-weight: 500; }
+.definicion-letras { margin: 0 0 6px; padding-left: 18px; font-size: 0.86rem; }
+.definicion-letras li { margin-bottom: 4px; }
+.definicion-letras b { font-family: var(--mono); margin-right: 2px; }
+.definicion-letras .serie-meta { display: inline; margin-left: 6px; }
+
+/* Cabecera de cada paquete abierto en el diálogo de selección */
+.paquete-cabecera { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.paquete-cabecera .sub { margin: 0; }
+.quitar-paquete { flex: none; }
+
+/* Campo con un botón superpuesto a la derecha (mostrar/ocultar contraseña) */
+.campo-con-boton { position: relative; display: block; }
+.campo-con-boton .campo { padding-right: 44px; }
+.ver-clave {
+  position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+  width: 32px; height: 32px; display: grid; place-items: center;
+  background: none; border: 0; border-radius: 8px; color: var(--tenue); cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.ver-clave:hover { background: var(--superficie-2); color: var(--tinta); }
+.ver-clave:focus-visible { outline: 2px solid var(--carmesi); outline-offset: 1px; }
+.ver-clave svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ver-clave svg[hidden] { display: none; }
+
 .campo-corto { width: 110px; }
 .campo-formula { font-family: var(--mono); font-size: 1rem; }
 textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical; }
@@ -296,13 +382,27 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
 .opciones label:hover { border-color: var(--borde-hover); }
 .opciones label:has(input:checked) { border-color: var(--carmesi); background: var(--tinte); box-shadow: inset 0 0 0 1px var(--carmesi); }
 .opciones input { margin: 0; accent-color: var(--carmesi); }
-.letras { list-style: none; padding: 0; margin: 0 0 6px; max-height: 160px; overflow: auto; }
+.letras { list-style: none; padding: 0; margin: 0 0 6px; max-height: 240px; overflow: auto; }
 .letras li { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; font-size: 0.88rem; }
 .letras b {
   display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px;
   background: var(--carmesi); color: #fff; font-size: 0.75rem; margin-right: 8px; vertical-align: 1px;
 }
 .letras li b { margin: 0; }
+.letra-detalle { flex: 1 1 auto; min-width: 0; }
+/* Columnas de cada variable, como fichas que se escriben solas en la fórmula */
+.columnas-serie { list-style: none; display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 5px 0 2px; }
+.ficha-columna {
+  display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%;
+  white-space: normal; text-align: left; padding: 2px 8px; font-size: 0.78rem;
+}
+.ficha-columna code { font-family: var(--mono); font-size: 0.82em; color: var(--tenue-2); transition: color 0.15s; }
+.ficha-columna:hover code, .ficha-columna:focus-visible code { color: inherit; }
+.mas-columnas { margin: 0; font-size: 0.8rem; }
+.mas-columnas > ul { margin: 5px 0 0; padding: 0; background: none; border-radius: 0; }
+/* Al abrirse, el resto de las columnas ocupa su propio renglón completo */
+.columnas-serie > li:has(> details[open]) { flex-basis: 100%; }
+
 .vista-previa .tabla-contenedor { margin-top: 8px; }
 .vista-previa table { font-size: 0.85rem; }
 
@@ -337,7 +437,7 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
 .mapa path.estado:hover, .mapa path.estado:focus { stroke: var(--tinta); stroke-width: 1.6; outline: none; }
 .tooltip {
   position: fixed; z-index: 50; pointer-events: none; background: var(--tinta); color: #fff;
-  padding: 6px 10px; border-radius: 8px; font-size: 0.82rem; font-weight: 500; max-width: 280px; box-shadow: var(--sombra-md);
+  padding: 6px 10px; border-radius: 8px; font-size: 0.82rem; font-weight: 500; max-width: 320px; box-shadow: var(--sombra-md);
 }
 
 /* Avisos */
@@ -357,15 +457,22 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
   *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; }
 }
 
-/* En una columna, la zona de carga va antes de las instrucciones */
+/* En una columna, la zona de carga va antes de los pasos: primero la acción, luego la ayuda.
+   `display: contents` sube los hijos del texto al flex, así que el orden se fija ahí. */
 @media (max-width: 960px) {
   .inicio { display: flex; flex-direction: column; padding-top: 0; gap: 0; }
   .inicio-texto { display: contents; }
-  .antetitulo { align-self: flex-start; }
+  .inicio-texto > * { order: 2; }
+  .titulo-inicio, .entrada { order: 0; }
   .entrada { margin-bottom: 24px; }
   .inicio-carga { order: 1; margin-bottom: 40px; }
-  .titulo-seccion, .instrucciones { order: 2; }
   .zona-carga { min-height: 260px; }
+}
+
+/* El globo no cabe en la columna del paso: ocupa el ancho de la pantalla. */
+@media (max-width: 560px) {
+  .globo { left: 0; }
+  .globo::before { display: none; }
 }
 
 @media (max-width: 640px) {
@@ -377,3 +484,65 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
   .tabla-datos td { padding: 8px; }
   .dialogo { border-radius: 16px; padding: 22px 16px; }
 }
+
+/* ---------------------------------------------------------------------------
+   Evaluación de viabilidad: cuestionario de los diez criterios y matriz
+   --------------------------------------------------------------------------- */
+
+/* Atajo de la pantalla de inicio: evaluar sin cargar ningún archivo */
+.atajo-evaluacion {
+  margin-top: 18px; padding: 18px 20px; background: var(--superficie);
+  border: 1px solid var(--linea); border-radius: 14px; box-shadow: var(--sombra-sm);
+}
+.titulo-atajo { font-family: var(--fuente-titulos); font-weight: 650; font-size: 1.02rem; margin: 0 0 6px; }
+.atajo-evaluacion p { margin: 0 0 12px; color: var(--tenue); font-size: 0.88rem; }
+
+/* Bloque de la matriz dentro del espacio de trabajo */
+.bloque { margin-top: 38px; }
+.titulo-bloque { font-family: var(--fuente-titulos); font-weight: 650; font-size: 1.2rem; letter-spacing: -0.015em; margin: 0; align-self: center; }
+.bloque .sub { margin: 0 0 12px; }
+
+/* Un criterio del cuestionario */
+.criterio {
+  border: 1px solid var(--linea); border-radius: var(--radio); padding: 14px 16px 6px; margin: 0 0 12px;
+  background: var(--superficie);
+}
+.criterio legend { font-weight: 650; font-size: 0.9rem; padding: 0 6px; color: var(--vino); }
+.criterio-pregunta { margin: 0 0 12px; font-size: 0.95rem; }
+.criterio .etiqueta.evidencia { font-size: 0.8rem; font-weight: 500; color: var(--tenue); margin: 12px 0 8px; }
+.criterio .ayuda { margin: 0 0 10px; }
+.criterio .ayuda ul { margin-top: 8px; }
+
+/* Escala Sí / Parcialmente / No */
+.escala { display: flex; flex-wrap: wrap; gap: 8px; }
+.opcion-escala {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; font-size: 0.9rem;
+  border: 1px solid var(--borde); border-radius: 10px; cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, color 0.15s;
+}
+.opcion-escala:hover { border-color: var(--borde-hover); }
+.opcion-escala input { margin: 0; accent-color: var(--carmesi); }
+.opcion-escala b {
+  min-width: 20px; padding: 0 5px; border-radius: 6px; background: var(--superficie-2);
+  color: var(--tenue); font-size: 0.78rem; text-align: center; font-variant-numeric: tabular-nums;
+}
+.opcion-escala:has(input:checked) { border-color: var(--carmesi); background: var(--tinte); color: var(--vino); box-shadow: inset 0 0 0 1px var(--carmesi); }
+.opcion-escala:has(input:checked) b { background: var(--carmesi); color: #fff; }
+
+/* Fila de la matriz que se llena mientras se responde. Queda fija arriba del cuestionario:
+   la gracia de la sección es ver la matriz llenarse sin perderla de vista al bajar. */
+.matriz-viva {
+  position: sticky; top: -2px; z-index: 2; margin: 10px 0 16px; padding: 8px 0 12px;
+  background: var(--superficie); border-bottom: 1px solid var(--linea);
+}
+.matriz-viva .tabla-contenedor { background: var(--superficie-2); }
+.matriz-viva table { font-size: 0.85rem; }
+.contador-criterios { color: var(--tenue); font-size: 0.84rem; align-self: center; }
+
+/* Matriz de evaluación */
+.tabla-matriz .puntos { width: 46px; padding-left: 6px; padding-right: 6px; text-align: center; font-weight: 600; }
+.tabla-matriz .puntos.p2 { color: var(--verde-oscuro); background: #eaf4f2; }
+.tabla-matriz .puntos.p1 { color: var(--oro-texto); background: #fbf3e2; }
+.tabla-matriz .puntos.p0 { color: var(--carmesi); background: var(--tinte); }
+.tabla-matriz .viabilidad { font-weight: 700; font-size: 1rem; white-space: nowrap; }
+.tabla-matriz thead th.num { text-align: center; }

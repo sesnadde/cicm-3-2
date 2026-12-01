@@ -1,20 +1,24 @@
 // Controlador de la interfaz: carga de ZIP → selección de variables → espacio de trabajo
 // (tabla, indicadores, mapa, descargas) → guardado en base de datos (solo administración).
-import { $, el, aviso, celdaValor, descargar, fechaArchivo, normalizar, ocultarTooltip } from './ui.js';
-import { cargarZip, calcular } from './procesador.js';
+import { $, el, aviso, celdaValor, descargar, fechaArchivo, mostrarTooltip, normalizar, ocultarTooltip, recortar, vigilarDialogos } from './ui.js';
+import { cargarZip, calcular, descartarPaquete } from './procesador.js';
 import { calcularIndicador, calcularIndicadorTotal } from './core/indicadores.js';
-import { COMPONENTES, etiquetaTotal, resumenDe } from './core/agregacion.js';
+import { columnasConDatos, componentesDe, componentesPresentes, etiquetaTotal, etiquetasComponentes, resumenDe } from './core/agregacion.js';
 import { aCsv, aXlsx, filasAnchas, filasLargas } from './core/exportar.js';
+import {
+  CASOS_EJEMPLO, CITA, CRITERIOS, ESCALA, PUNTAJE_MAXIMO,
+  criteriosRespondidos, esCalificacion, estaCompleta, filasDetalle, filasMatriz, nuevaEvaluacion, porcentajeViabilidad, puntajeTotal,
+} from './core/viabilidad.js';
 import { ENTIDADES } from './core/entidades.js';
 import { interpretarManual } from './core/manual.js';
 import { dibujarMapa, svgComoPng, svgComoTexto } from './mapa.js';
 import { zipSync } from '../vendor/fflate.js';
 import * as api from './api.js';
 
-const ETIQUETAS = { total: 'Total', hombres: 'Hombres', mujeres: 'Mujeres' };
 const LETRAS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const FILAS_VISIBLES = 300;
 const MAX_CATEGORIAS_MAPA = 60;
+const OPCIONES_INMEDIATAS = 12; // desagregaciones que se pintan sin esperar a que se abra el menú
 const CLAVE_CACHE = 'cicm.trabajo.v1';
 
 const estado = {
@@ -23,7 +27,10 @@ const estado = {
   seleccion: [], // ids de series, en orden de selección (define las letras A, B, C…)
   abiertas: new Set(), // series expandidas
   completas: new Set(), // series con todas sus filas visibles
+  filtro: '', // texto del buscador del espacio de trabajo
+  evaluaciones: [], // matriz de viabilidad: [{ id, nombre, anio, fuente, respuestas, evidencias }]
   perfil: { rol: 'usuario', bd: false },
+  guardadas: 0, // series en la base de datos; mientras no se sepa, el encabezado no las ofrece
 };
 
 const nuevoId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -37,7 +44,7 @@ const esAdmin = () => estado.perfil.rol === 'admin';
 let avisoCache = false;
 function guardarCache() {
   try {
-    sessionStorage.setItem(CLAVE_CACHE, JSON.stringify({ series: estado.series, seleccion: estado.seleccion }));
+    sessionStorage.setItem(CLAVE_CACHE, JSON.stringify({ series: estado.series, seleccion: estado.seleccion, evaluaciones: estado.evaluaciones }));
   } catch {
     try { sessionStorage.removeItem(CLAVE_CACHE); } catch { /* sin almacenamiento */ }
     if (!avisoCache) aviso('El espacio de trabajo es grande: no se conservará si recargas la página. Descarga tus resultados.');
@@ -51,6 +58,7 @@ function leerCache() {
       estado.series = datos.series;
       estado.seleccion = (datos.seleccion ?? []).filter((id) => datos.series.some((s) => s.id === id));
     }
+    if (Array.isArray(datos?.evaluaciones)) estado.evaluaciones = datos.evaluaciones;
   } catch { /* caché ilegible: se ignora */ }
 }
 
@@ -73,16 +81,23 @@ function agregarSeries(nuevas) {
 // ---------------------------------------------------------------------------
 function pintarPerfil() {
   const admin = esAdmin();
-  $('#btn-perfil').textContent = admin ? 'ADMINISTRADOR' : 'USUARIO';
+  $('#btn-perfil').textContent = admin ? 'Administrador' : 'Iniciar sesión';
+  // Sin base de datos no hay a dónde entrar: el encabezado no ofrece lo que no existe.
+  $('#btn-perfil').hidden = !admin && !estado.perfil.bd;
   $('#perfil-info').textContent = admin
     ? `Sesión: ${estado.perfil.email}. Puedes guardar series en la base de datos.`
-    : estado.perfil.bd
-      ? 'Perfil público: procesas datos en tu navegador, sin guardarlos.'
-      : 'Perfil público. El acceso de administración no está disponible en este servidor.';
+    : 'Perfil público: procesas datos en tu navegador, sin guardarlos.';
   $('#btn-login').hidden = admin || !estado.perfil.bd;
   $('#btn-logout').hidden = !admin;
   $('#btn-guardar').hidden = !admin;
-  $('#btn-guardadas').hidden = !estado.perfil.bd;
+  // El acceso a las series guardadas solo aparece cuando hay alguna que consultar.
+  $('#btn-guardadas').hidden = !estado.perfil.bd || !estado.guardadas;
+}
+
+/** Cuántas series hay en la base de datos: decide si el encabezado ofrece consultarlas. */
+function contarGuardadas(lista) {
+  estado.guardadas = lista.length;
+  pintarPerfil();
 }
 
 const menu = $('#menu-perfil');
@@ -94,10 +109,28 @@ $('#btn-perfil').addEventListener('click', () => alternarMenu());
 document.addEventListener('click', (e) => { if (!e.target.closest('.perfil')) alternarMenu(false); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') alternarMenu(false); });
 
+/** Alterna entre contraseña oculta y visible, y deja el foco donde estaba. */
+function verClave(mostrar) {
+  const campo = $('#login-password');
+  const boton = $('#btn-ver-clave');
+  campo.type = mostrar ? 'text' : 'password';
+  boton.setAttribute('aria-pressed', String(mostrar));
+  const etiqueta = mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña';
+  boton.setAttribute('aria-label', etiqueta);
+  boton.title = etiqueta;
+  $('.ico-ojo', boton).hidden = mostrar;
+  $('.ico-ojo-tachado', boton).hidden = !mostrar;
+}
+$('#btn-ver-clave').addEventListener('click', () => {
+  verClave($('#login-password').type === 'password');
+  $('#login-password').focus();
+});
+
 $('#btn-login').addEventListener('click', () => {
   alternarMenu(false);
   $('#login-error').textContent = '';
   $('#form-login').reset();
+  verClave(false); // nunca se abre el diálogo con una contraseña anterior a la vista
   $('#dlg-login').showModal();
 });
 $('#form-login').addEventListener('submit', async (e) => {
@@ -106,6 +139,7 @@ $('#form-login').addEventListener('submit', async (e) => {
   try {
     estado.perfil = await api.entrar($('#login-email').value, $('#login-password').value);
     $('#form-login').reset(); // no dejar la contraseña en el DOM
+    verClave(false);
     $('#dlg-login').close();
     pintarPerfil();
     aviso('Sesión iniciada como administrador.', 'exito');
@@ -134,6 +168,9 @@ function progreso(pct, texto) {
   $('#progreso').setAttribute('aria-valuenow', String(Math.round(pct)));
 }
 
+/** Identidad de un paquete, para no cargar dos veces el mismo censo y año. */
+const llavePaquete = (e) => `${e.censo}|${e.anio}|${e.identificador ?? e.titulo}|${e.tablas.length}`;
+
 async function cargarArchivos(archivos) {
   const zips = [...archivos].filter((a) => /\.zip$/i.test(a.name));
   if (!zips.length) return aviso('Selecciona un archivo .zip de datos abiertos del INEGI.', 'error');
@@ -141,22 +178,50 @@ async function cargarArchivos(archivos) {
   $('#seleccion').hidden = !estado.paquetes.length;
   $('#btn-siguiente').disabled = true;
   let ultimo = null;
+  let repetidos = 0;
   for (const [i, archivo] of zips.entries()) {
     const prefijo = zips.length > 1 ? `Archivo ${i + 1} de ${zips.length}: ` : '';
+    // Mismo archivo (nombre y tamaño) que uno ya abierto: se descarta sin descomprimirlo.
+    if (estado.paquetes.some((p) => p.nombre === archivo.name && p.bytes === archivo.size)) {
+      repetidos++;
+      continue;
+    }
     try {
       const { id, estructura } = await cargarZip(archivo, (pct, texto) => progreso(pct, prefijo + texto));
-      estado.paquetes.push({ id, nombre: archivo.name, estructura });
+      // El mismo paquete renombrado: se compara censo, año e identificador de los metadatos.
+      const yaEsta = estado.paquetes.find((p) => llavePaquete(p.estructura) === llavePaquete(estructura));
+      if (yaEsta) {
+        await descartarPaquete(id).catch(() => {});
+        repetidos++;
+        aviso(`${archivo.name} contiene el mismo paquete que «${yaEsta.nombre}», ya cargado: no se duplicó.`);
+        continue;
+      }
+      estado.paquetes.push({ id, nombre: archivo.name, bytes: archivo.size, estructura });
       ultimo = id;
     } catch (err) {
       aviso(`${archivo.name}: ${err.message}`, 'error');
     }
   }
+  if (repetidos) aviso(`${repetidos} archivo(s) ya estaban cargados y se omitieron.`);
   if (!estado.paquetes.length) {
     progreso(0, 'No se pudo cargar el archivo. Revisa que sea un ZIP de datos abiertos del INEGI.');
     return;
   }
-  progreso(100, ultimo ? 'Listo.' : 'No se pudo cargar el archivo; puedes usar los paquetes ya cargados.');
+  progreso(100, ultimo || repetidos ? 'Listo.' : 'No se pudo cargar el archivo; puedes usar los paquetes ya cargados.');
   pintarSeleccion(ultimo);
+}
+
+/** Quita un paquete abierto: sus variables marcadas y su ZIP en el worker. */
+async function quitarPaquete(paqueteId) {
+  const p = estado.paquetes.find((x) => x.id === paqueteId);
+  if (!p) return;
+  estado.paquetes = estado.paquetes.filter((x) => x.id !== paqueteId);
+  for (const llave of [...marcadas.keys()]) if (llave.startsWith(`${paqueteId}|`)) marcadas.delete(llave);
+  for (const llave of [...desagregaciones.keys()]) if (llave.startsWith(`${paqueteId}|`)) desagregaciones.delete(llave);
+  await descartarPaquete(paqueteId).catch(() => {});
+  aviso(`Se quitó «${p.nombre}». Las variables que ya habías agregado al espacio de trabajo se conservan.`);
+  pintarSeleccion(null);
+  pintarTrabajo();
 }
 
 function pintarSeleccion(paqueteAbierto) {
@@ -166,7 +231,19 @@ function pintarSeleccion(paqueteAbierto) {
   for (const p of [...estado.paquetes].reverse()) {
     const e = p.estructura;
     advertencias.push(...e.advertencias.map((a) => `${e.censo} ${e.anio}: ${a}`));
-    lista.append(el('h3', { class: 'sub' }, `${e.titulo} · ${p.nombre}`));
+    const quitar = el('button', { type: 'button', class: 'mini quitar-paquete' }, 'Quitar paquete');
+    quitar.addEventListener('click', () => {
+      const marcadasAqui = [...marcadas.keys()].filter((k) => k.startsWith(`${p.id}|`)).length;
+      if (quitar.dataset.confirmar !== 'si') {
+        quitar.dataset.confirmar = 'si';
+        quitar.textContent = marcadasAqui ? `¿Quitar? Perderás ${marcadasAqui} marcada(s)` : '¿Quitar este paquete?';
+        return;
+      }
+      quitarPaquete(p.id);
+    });
+    lista.append(el('div', { class: 'paquete-cabecera' },
+      el('h3', { class: 'sub' }, `${e.titulo} · ${p.nombre}`, el('span', { class: 'clave' }, ` (${e.tablas.length} tablas)`)),
+      quitar));
     for (const t of e.tablas) {
       const llaveTabla = `${p.id}|${t.clave}`;
       const cuenta = el('span', { class: 'cuenta' });
@@ -178,9 +255,27 @@ function pintarSeleccion(paqueteAbierto) {
         el('summary', {}, `${t.titulo} `, el('span', { class: 'clave' }, `(${t.clave} · ${t.nivel})`), cuenta));
       detalles.dataset.buscar = normalizar(`${t.titulo} ${t.clave} ${t.contenido}`);
       if (t.dimensiones.length) {
-        const select = el('select', { class: 'campo', 'aria-label': `Desagregación de ${t.clave}` },
-          el('option', { value: '' }, 'Sin desagregar (suma por estado o institución)'),
-          t.dimensiones.map((d) => el('option', { value: d.columna, selected: desagregaciones.get(llaveTabla) === d.columna }, `Por ${d.etiqueta.toLowerCase()}`)));
+        const elegida = desagregaciones.get(llaveTabla) ?? '';
+        const opcionVacia = () => el('option', { value: '' }, 'Sin desagregar (total por unidad)');
+        const opciones = () => t.dimensiones.map((d) => el('option', { value: d.columna }, `Por ${d.etiqueta.toLowerCase()}`));
+        const select = el('select', { class: 'campo', 'aria-label': `Desagregación de ${t.clave}` }, opcionVacia());
+        // Las encuestas traen cientos de preguntas por las que desagregar en cada tabla: crear
+        // todas las opciones de todas las tablas de golpe haría muy lenta la ventana. Se arma
+        // la lista al usar el menú.
+        if (t.dimensiones.length <= OPCIONES_INMEDIATAS) {
+          select.append(...opciones());
+        } else {
+          const puesta = t.dimensiones.find((d) => d.columna === elegida);
+          if (puesta) select.append(el('option', { value: puesta.columna }, `Por ${puesta.etiqueta.toLowerCase()}`));
+          const llenar = () => {
+            if (select.dataset.completo) return;
+            select.dataset.completo = 'si';
+            select.replaceChildren(opcionVacia(), ...opciones());
+            select.value = desagregaciones.get(llaveTabla) ?? '';
+          };
+          for (const ev of ['focus', 'pointerdown']) select.addEventListener(ev, llenar);
+        }
+        select.value = elegida;
         select.addEventListener('change', () => (select.value ? desagregaciones.set(llaveTabla, select.value) : desagregaciones.delete(llaveTabla)));
         detalles.append(el('label', { class: 'desagregar' }, 'Desagregar:', select));
       }
@@ -192,6 +287,7 @@ function pintarSeleccion(paqueteAbierto) {
           else marcadas.delete(llave);
           actualizarCuenta();
           $('#btn-siguiente').disabled = !marcadas.size;
+          actualizarVaciar();
         });
         const opcion = el('label', { class: 'opcion-variable' }, check, el('span', {}, v.etiqueta));
         opcion.dataset.buscar = normalizar(v.etiqueta);
@@ -201,6 +297,7 @@ function pintarSeleccion(paqueteAbierto) {
       lista.append(detalles);
     }
   }
+  if (!estado.paquetes.length) lista.append(el('p', { class: 'vacio' }, 'No hay paquetes abiertos. Carga un ZIP de datos abiertos del INEGI.'));
   $('#advertencias').hidden = !advertencias.length;
   $('#advertencias').textContent = advertencias.join(' ');
   const total = estado.paquetes.reduce((s, p) => s + p.estructura.tablas.length, 0);
@@ -208,11 +305,23 @@ function pintarSeleccion(paqueteAbierto) {
   $('#seleccion').hidden = false;
   $('#btn-siguiente').disabled = !marcadas.size;
   $('#buscar-variable').value = '';
+  actualizarVaciar();
+}
+
+/** El botón «Vaciar» solo desmarca; el texto dice cuántas variables desmarcará. */
+function actualizarVaciar() {
+  const boton = $('#btn-vaciar');
+  boton.textContent = marcadas.size ? `Vaciar selección (${marcadas.size})` : 'Vaciar selección';
+  boton.disabled = !marcadas.size;
+  boton.title = 'Desmarca todas las variables. No quita los paquetes cargados ni lo que ya está en el espacio de trabajo.';
 }
 
 $('#buscar-variable').addEventListener('input', (e) => {
   const q = normalizar(e.target.value.trim());
   for (const d of $('#lista-variables').querySelectorAll('details')) {
+    // Antes de la primera búsqueda se recuerda si la tabla estaba abierta, para poder volver
+    // a agruparla igual que estaba cuando se borra el texto del buscador.
+    if (q && d.dataset.abiertoAntes === undefined) d.dataset.abiertoAntes = String(d.open);
     const tablaCoincide = d.dataset.buscar.includes(q);
     let alguna = false;
     for (const o of d.querySelectorAll('.opcion-variable')) {
@@ -221,14 +330,21 @@ $('#buscar-variable').addEventListener('input', (e) => {
       alguna ||= visible;
     }
     d.hidden = Boolean(q) && !alguna;
-    if (q) d.open = alguna;
+    if (q) {
+      d.open = alguna;
+    } else if (d.dataset.abiertoAntes !== undefined) {
+      d.open = d.dataset.abiertoAntes === 'true';
+      delete d.dataset.abiertoAntes;
+    }
   }
 });
 
 $('#btn-vaciar').addEventListener('click', () => {
+  const n = marcadas.size;
   marcadas.clear();
   desagregaciones.clear();
   pintarSeleccion(null);
+  aviso(`Se desmarcaron ${n} variable(s). Los paquetes cargados siguen disponibles.`);
 });
 
 $('#btn-siguiente').addEventListener('click', async () => {
@@ -246,7 +362,7 @@ $('#btn-siguiente').addEventListener('click', async () => {
       }
       if (!porTabla.size) continue;
       const peticiones = [...porTabla].map(([tabla, variables]) => ({ tabla, variables, desagregarPor: desagregaciones.get(`${p.id}|${tabla}`) ?? null }));
-      for (const r of await calcular(p.id, peticiones)) nuevas.push(construirSerie(p.estructura, r));
+      for (const r of await calcular(p.id, peticiones, progreso)) nuevas.push(construirSerie(p.estructura, r));
     }
     const agregadas = agregarSeries(nuevas);
     marcadas.clear();
@@ -264,6 +380,8 @@ function construirSerie(estructura, resultado) {
   const tabla = estructura.tablas.find((t) => t.clave === resultado.tabla);
   const variable = tabla.variables.find((v) => v.id === resultado.variableId);
   const dim = tabla.dimensiones.find((d) => d.columna === resultado.desagregarPor);
+  // La nota metodológica viene del lector del formato; un conteo de registros no la lleva.
+  const nota = variable.medida === 'registros' ? '' : (tabla.nota ?? '');
   return {
     id: nuevoId(),
     tipo: 'variable',
@@ -271,9 +389,14 @@ function construirSerie(estructura, resultado) {
     nivel: tabla.nivel,
     anio: estructura.anio,
     periodo: tabla.periodo,
-    fuente: `INEGI. ${estructura.titulo}. Tabla ${tabla.clave}: ${tabla.contenido}`,
+    fuente: [`INEGI. ${estructura.titulo}. ${estructura.unidadDeAnalisis} ${tabla.clave}: ${tabla.contenido}`, nota].filter(Boolean).join(' '),
     desagregacion: dim?.etiqueta ?? null,
+    // Columnas propias de la variable: en una encuesta, las respuestas de la pregunta.
+    desglose: resultado.desglose ?? null,
     filas: resultado.filas,
+    // Los microdatos traen su total agregado calculado sobre todos los registros (un promedio
+    // no se obtiene sumando los promedios de cada entidad).
+    ...(resultado.resumen ? { resumen: resultado.resumen } : {}),
   };
 }
 
@@ -296,23 +419,81 @@ document.addEventListener('drop', (e) => { if (!e.target.closest('#zona-carga'))
 // ---------------------------------------------------------------------------
 // Espacio de trabajo
 // ---------------------------------------------------------------------------
-function pintarTrabajo() {
-  const hay = estado.series.length > 0;
-  $('#vista-inicio').hidden = hay;
-  $('#vista-trabajo').hidden = !hay;
-  $('#btn-mas-variables').hidden = !estado.paquetes.length;
-  const tabla = $('#tabla-trabajo');
-  for (const tb of tabla.querySelectorAll('tbody')) tb.remove();
-  estado.series.forEach((s) => tabla.append(cuerpoSerie(s)));
-  const n = estado.seleccion.length;
-  $('#check-todas').checked = hay && n === estado.series.length;
-  $('#check-todas').indeterminate = n > 0 && n < estado.series.length;
-  $('#ayuda-seleccion').textContent = n
-    ? `${n} seleccionada(s). En «Crear indicador» se nombran con las letras que aparecen junto a cada variable.`
-    : 'Selecciona variables con las casillas para crear tablas, indicadores, descargar o guardar.';
+// El texto buscable de una serie no cambia después de crearla: se normaliza una sola vez.
+const buscables = new WeakMap();
+const buscableDe = (s) => {
+  let t = buscables.get(s);
+  if (t === undefined) buscables.set(s, t = normalizar(`${s.nombre} ${s.nivel} ${s.anio ?? ''} ${s.fuente ?? ''} ${s.formula ?? ''}`));
+  return t;
+};
+
+/** Series que pasan el filtro del buscador del espacio de trabajo. */
+function seriesVisibles() {
+  const q = normalizar(estado.filtro.trim());
+  return q ? estado.series.filter((s) => buscableDe(s).includes(q)) : estado.series;
 }
 
-function cuerpoSerie(s) {
+function pintarTrabajo() {
+  const hay = estado.series.length > 0;
+  // El espacio de trabajo también se abre con una evaluación de viabilidad, que no necesita datos.
+  const hayTrabajo = hay || estado.evaluaciones.length > 0;
+  $('#vista-inicio').hidden = hayTrabajo;
+  $('#vista-trabajo').hidden = !hayTrabajo;
+  $('#btn-mas-variables').hidden = !estado.paquetes.length;
+  // Quien entra solo a evaluar un indicador no necesita el buscador ni la leyenda de códigos.
+  $('#buscar-serie').hidden = !hay;
+  $('#leyenda-trabajo').hidden = !hay;
+  pintarEvaluaciones();
+  const tabla = $('#tabla-trabajo');
+  for (const tb of tabla.querySelectorAll('tbody')) tb.remove();
+  const visibles = seriesVisibles();
+  // Solo se muestran las columnas de componentes que alguna variable visible trae con datos.
+  const comps = componentesPresentes(visibles);
+  // El nombre de cada columna lo pone la serie: las clásicas (Total, Hombres, Mujeres) o las
+  // respuestas de la pregunta cuando viene de una encuesta (Sí, No, Mucha confianza…).
+  const etiquetas = etiquetasComponentes(visibles);
+  const nColumnas = 5 + comps.length + 1;
+  $('#encabezado-trabajo').replaceChildren(
+    el('th', { class: 'col-check' }, $('#check-todas')),
+    el('th', {}, 'Variable'), el('th', {}, 'Nivel'), el('th', {}, 'Año'), el('th', {}, 'Estado/Institución'),
+    ...comps.map((c) => el('th', { class: 'num' }, etiquetas[c] ?? c)),
+    el('th', { class: 'col-accion', 'aria-label': 'Eliminar' }));
+  visibles.forEach((s) => tabla.append(cuerpoSerie(s, comps)));
+  if (!visibles.length) {
+    tabla.append(el('tbody', {}, el('tr', {}, el('td', { colspan: nColumnas, class: 'vacio' },
+      hay ? 'Ninguna variable coincide con la búsqueda.' : 'Aún no hay variables. Carga un ZIP de datos abiertos del INEGI o captura información manualmente.'))));
+  }
+  const n = estado.seleccion.length;
+  // La casilla de cabecera actúa sobre lo que se está viendo, no sobre lo que el filtro oculta.
+  const visiblesSeleccionadas = visibles.filter((s) => estado.seleccion.includes(s.id)).length;
+  $('#check-todas').checked = visibles.length > 0 && visiblesSeleccionadas === visibles.length;
+  $('#check-todas').indeterminate = visiblesSeleccionadas > 0 && visiblesSeleccionadas < visibles.length;
+  const filtrando = visibles.length !== estado.series.length;
+  $('#ayuda-seleccion').textContent = (filtrando ? `Se muestran ${visibles.length} de ${estado.series.length} variables. ` : '') + (n
+    ? `${n} seleccionada(s)${filtrando ? ', incluidas las ocultas por la búsqueda' : ''}. En «Crear indicador» se nombran con las letras que aparecen junto a cada variable.`
+    : 'Selecciona variables con las casillas para crear tablas, indicadores, descargar o guardar.');
+  marcarDesplazamiento();
+}
+
+/**
+ * La columna de acciones va anclada al borde derecho (CSS). Su sombra solo se dibuja cuando
+ * queda tabla por recorrer: sin desplazamiento, la columna se ve como cualquier otra.
+ */
+const contenedorTrabajo = $('#tabla-trabajo').closest('.tabla-contenedor');
+function marcarDesplazamiento() {
+  const { scrollLeft, scrollWidth, clientWidth } = contenedorTrabajo;
+  contenedorTrabajo.classList.toggle('desplazada', scrollWidth - clientWidth - scrollLeft > 1);
+}
+contenedorTrabajo.addEventListener('scroll', marcarDesplazamiento, { passive: true });
+addEventListener('resize', marcarDesplazamiento);
+
+$('#buscar-serie').addEventListener('input', (e) => {
+  estado.filtro = e.target.value;
+  pintarTrabajo();
+});
+
+function cuerpoSerie(s, comps) {
+  const nColumnas = comps.length + 6; // casilla, variable, nivel, año, unidad … y la de acciones
   const tbody = el('tbody');
   const pos = estado.seleccion.indexOf(s.id);
   const abierta = estado.abiertas.has(s.id);
@@ -325,12 +506,7 @@ function cuerpoSerie(s) {
   // Un mapa por categoría solo tiene sentido con pocas categorías (no, p. ej., una por institución).
   const tieneEntidades = s.nivel === 'Estatal' && s.filas.some((f) => ENTIDADES[f.clave])
     && new Set(s.filas.map((f) => f.categoria ?? '')).size <= MAX_CATEGORIAS_MAPA;
-  const toggle = el('button', { type: 'button', class: 'mini', 'aria-expanded': String(abierta) }, `${abierta ? '▾ Ocultar' : '▸ Ver'} ${s.filas.length} valor(es)`);
-  toggle.addEventListener('click', () => {
-    abierta ? estado.abiertas.delete(s.id) : estado.abiertas.add(s.id);
-    pintarTrabajo();
-  });
-  const quitar = el('button', { type: 'button', class: 'boton-icono eliminar', title: 'Eliminar del espacio de trabajo', 'aria-label': `Eliminar ${s.nombre}` });
+  const quitar = el('button', { type: 'button', class: 'boton-icono eliminar', title: `Eliminar «${s.nombre}» del espacio de trabajo`, 'aria-label': `Eliminar ${s.nombre}` });
   quitar.addEventListener('click', () => {
     estado.series = estado.series.filter((x) => x.id !== s.id);
     estado.seleccion = estado.seleccion.filter((x) => x !== s.id);
@@ -343,11 +519,26 @@ function cuerpoSerie(s) {
   const meta = [s.desagregacion && `Desagregada por ${s.desagregacion.toLowerCase()}`, s.formula && `Fórmula: ${s.formula}`, fuenteCorta].filter(Boolean).join(' · ');
   // La fila de la tarjeta muestra el total agregado; un indicador calculado solo sobre el total no tiene más filas.
   const soloTotal = s.filas.length === 1 && s.filas[0].clave === 'TOTAL';
+  // Cuando la única observación es el total —una tabla federal cuya unidad es el total nacional—
+  // no hay nada que desplegar: la tarjeta ya muestra esa cifra. Si la fila trae categoría (la
+  // tabla se desagregó), el detalle sí dice algo que la tarjeta no.
+  const sinDetalle = s.filas.length === 1 && !s.filas[0].categoria
+    && (soloTotal || s.filas[0].unidad === etiquetaTotal(s.nivel));
+  // Un indicador calculado solo sobre el total no tiene filas que mostrar, pero sí una definición:
+  // qué variable es cada letra de la fórmula. Las letras no se comparten entre indicadores.
+  const alternar = el('button', { type: 'button', class: 'mini', 'aria-expanded': String(abierta) },
+    `${abierta ? '▾ Ocultar' : '▸ Ver'} ${sinDetalle ? 'definición' : `${s.filas.length} valor(es)`}`);
+  alternar.addEventListener('click', () => {
+    abierta ? estado.abiertas.delete(s.id) : estado.abiertas.add(s.id);
+    pintarTrabajo();
+  });
   const resumen = resumenDe(s);
   const celdaTotal = (c) => {
     const td = celdaValor(resumen[c]);
     td.classList.add('total-serie');
-    td.title = soloTotal ? 'Indicador calculado sobre el total agregado' : `Total agregado de las ${s.filas.length} observaciones`;
+    td.title = soloTotal ? 'Indicador calculado sobre el total agregado'
+      : s.filas.length === 1 ? `Único valor: ${s.filas[0].unidad}`
+        : `Total agregado de las ${s.filas.length} observaciones`;
     return td;
   };
   tbody.append(el('tr', { class: `serie-cabecera${pos >= 0 ? ' seleccionada' : ''}` },
@@ -356,34 +547,49 @@ function cuerpoSerie(s) {
       pos >= 0 ? el('span', { class: 'letras' }, el('b', {}, LETRAS[pos] ?? '?')) : null,
       el('span', { class: 'serie-nombre' }, s.nombre),
       etiquetaTipo && el('span', { class: `etiqueta-tipo ${etiquetaTipo[0]}` }, etiquetaTipo[1]),
-      el('span', { class: 'serie-meta', title: s.fuente ?? '' }, meta.length > 220 ? `${meta.slice(0, 219)}…` : meta)),
+      el('span', { class: 'serie-meta', title: s.fuente ?? '' }, recortar(meta, 220))),
     el('td', {}, s.nivel),
     el('td', {}, s.anio ?? '—'),
     el('td', {},
       el('div', { class: 'serie-acciones izq' },
-        !soloTotal && toggle,
+        (!sinDetalle || s.letras?.length) && alternar,
         tieneEntidades && el('button', { type: 'button', class: 'mini', onclick: () => abrirMapa(s) }, 'Mapa')),
       el('span', { class: 'serie-meta' }, soloTotal ? 'Calculado sobre el total agregado' : `Total: ${etiquetaTotal(s.nivel)}`)),
-    celdaTotal('total'), celdaTotal('hombres'), celdaTotal('mujeres'),
+    ...comps.map((c) => celdaTotal(c)),
     el('td', { class: 'col-accion' }, quitar)));
-  if (abierta) {
+  if (abierta && s.letras?.length) {
+    // Nombre completo de cada letra, sin recortar: es lo que da sentido a la fórmula.
+    tbody.append(el('tr', { class: 'fila-definicion' }, el('td'),
+      el('td', { colspan: nColumnas - 2 },
+        el('p', { class: 'definicion-titulo' }, 'Fórmula: ', el('code', {}, s.formula)),
+        el('ul', { class: 'definicion-letras' }, s.letras.map((c) => el('li', {},
+          el('b', {}, c.letra), ' = ', c.nombre,
+          el('span', { class: 'serie-meta' }, [c.nivel, c.anio].filter(Boolean).join(' · ')))))),
+      el('td', { class: 'col-accion' })));
+  }
+  if (abierta && !sinDetalle) {
     const limite = estado.completas.has(s.id) ? Infinity : FILAS_VISIBLES;
     for (const f of s.filas.slice(0, limite)) {
       tbody.append(el('tr', { class: 'fila-valor' }, el('td'), el('td'), el('td'), el('td'),
         el('td', {}, f.unidad, f.categoria ? el('span', { class: 'serie-meta categoria' }, f.categoria) : null),
-        celdaValor(f.total), celdaValor(f.hombres), celdaValor(f.mujeres), el('td')));
+        ...comps.map((c) => celdaValor(f[c])), el('td', { class: 'col-accion' })));
     }
     if (s.filas.length > limite) {
       const mas = el('button', { type: 'button', class: 'enlace' }, `Mostrar las ${s.filas.length} filas`);
       mas.addEventListener('click', () => { estado.completas.add(s.id); pintarTrabajo(); });
-      tbody.append(el('tr', { class: 'mas-filas' }, el('td', { colspan: 9 }, `Se muestran ${limite} de ${s.filas.length}. `, mas)));
+      tbody.append(el('tr', { class: 'mas-filas' },
+        el('td', { colspan: nColumnas - 1 }, `Se muestran ${limite} de ${s.filas.length}. `, mas),
+        el('td', { class: 'col-accion' })));
     }
   }
   return tbody;
 }
 
 $('#check-todas').addEventListener('change', (e) => {
-  estado.seleccion = e.target.checked ? estado.series.map((s) => s.id) : [];
+  const ids = seriesVisibles().map((s) => s.id);
+  estado.seleccion = e.target.checked
+    ? [...estado.seleccion, ...ids.filter((id) => !estado.seleccion.includes(id))]
+    : estado.seleccion.filter((id) => !ids.includes(id));
   guardarCache();
   pintarTrabajo();
 });
@@ -417,7 +623,10 @@ function calcularDesdeDialogo() {
   const filas = porEntidad
     ? calcularIndicador(formula, entradas)
     : [{ clave: 'TOTAL', unidad: etiquetaTotal(nivel), categoria: '', ...resumen }];
-  return { series, formula, nivel, resumen, porEntidad, filas };
+  // El indicador hereda las columnas de sus variables: con series de encuesta se calcula por
+  // respuesta (Sí, No…) igual que con los censos se calcula por sexo.
+  const desglose = [...new Map(series.flatMap((s) => s.desglose ?? []).map((d) => [d.clave, d])).values()];
+  return { series, formula, nivel, resumen, porEntidad, filas, desglose: desglose.length ? desglose : null };
 }
 
 function previsualizarIndicador() {
@@ -428,9 +637,12 @@ function previsualizarIndicador() {
   try {
     const r = calcularDesdeDialogo();
     const filas = [{ unidad: `${etiquetaTotal(r.nivel)} (total agregado)`, ...r.resumen }, ...(r.porEntidad ? r.filas.slice(0, 5) : [])];
+    // Solo los componentes que el indicador produce: sin desglose por sexo no se pintan sus columnas.
+    const comps = componentesPresentes([{ filas, resumen: r.resumen, tipo: 'indicador', desglose: r.desglose }]);
+    const etiquetas = etiquetasComponentes(r.series);
     const tabla = el('table', { class: 'tabla-datos' },
-      el('thead', {}, el('tr', {}, el('th', {}, 'Vista previa'), ...COMPONENTES.map((c) => el('th', { class: 'num' }, ETIQUETAS[c])))),
-      el('tbody', {}, filas.map((f) => el('tr', {}, el('td', {}, f.unidad + (f.categoria ? ` · ${f.categoria}` : '')), ...COMPONENTES.map((c) => celdaValor(f[c]))))));
+      el('thead', {}, el('tr', {}, el('th', {}, 'Vista previa'), ...comps.map((c) => el('th', { class: 'num' }, etiquetas[c] ?? c)))),
+      el('tbody', {}, filas.map((f) => el('tr', {}, el('td', {}, f.unidad + (f.categoria ? ` · ${f.categoria}` : '')), ...comps.map((c) => celdaValor(f[c]))))));
     previa.append(el('div', { class: 'tabla-contenedor tabla-modal' }, tabla));
     return r;
   } catch (err) {
@@ -439,11 +651,74 @@ function previsualizarIndicador() {
   }
 }
 
+/** Escribe un componente donde está el cursor de la fórmula y deja el foco ahí mismo. */
+function insertarEnFormula(token) {
+  const campo = $('#indicador-formula');
+  const ini = campo.selectionStart ?? campo.value.length;
+  campo.setRangeText(token, ini, campo.selectionEnd ?? ini, 'end');
+  campo.focus();
+  previsualizarIndicador();
+}
+
+const COLUMNAS_A_LA_VISTA = 10;
+
+/**
+ * Fichas con las columnas de una variable (Total, Mujeres, Amonestación pública…). Se escriben
+ * solas en la fórmula al pulsarlas: nadie tiene por qué adivinar la clave de una columna.
+ */
+function fichasDeColumnas(letra, columnas, etiquetas) {
+  const ficha = (c) => {
+    const token = `${letra}.${c}`;
+    const etiqueta = etiquetas[c] ?? c;
+    return el('li', {}, el('button', {
+      type: 'button', class: 'mini ficha-columna', 'data-token': token,
+      title: `Escribir ${token} en la fórmula`, 'aria-label': `Escribir ${token}, ${etiqueta}, en la fórmula`,
+    }, etiqueta, el('code', {}, token)));
+  };
+  const fichas = columnas.map(ficha);
+  // Una tabla de censo puede traer decenas de categorías: se muestran las primeras y el resto
+  // queda a un clic, para que el diálogo siga siendo legible. Esconder una sola no vale la pena.
+  const ocultas = fichas.length > COLUMNAS_A_LA_VISTA + 1 ? fichas.length - COLUMNAS_A_LA_VISTA : 0;
+  const lista = el('ul', { class: 'columnas-serie' }, ocultas ? fichas.slice(0, COLUMNAS_A_LA_VISTA) : fichas);
+  if (ocultas) {
+    lista.append(el('li', {}, el('details', { class: 'ayuda mas-columnas' },
+      el('summary', {}, `${ocultas} columnas más`),
+      el('ul', { class: 'columnas-serie' }, fichas.slice(COLUMNAS_A_LA_VISTA)))));
+  }
+  return lista;
+}
+
+/** Ajusta la plantilla de porcentaje por columna a lo que trae la variable A. */
+function plantillaDeColumna(columnas, etiquetas) {
+  const li = $('#plantilla-columna');
+  // Sin total no hay porcentaje; con él se prefiere «mujeres», y si no, la primera columna.
+  const elegida = !columnas.includes('total') ? null
+    : columnas.includes('mujeres') ? 'mujeres'
+      : columnas.find((c) => c !== 'total');
+  li.hidden = !elegida;
+  if (!elegida) return;
+  const formula = `A.${elegida} / A.total * 100`;
+  const etiqueta = etiquetas[elegida] ?? elegida;
+  const boton = li.firstElementChild;
+  boton.dataset.formula = formula;
+  boton.dataset.nombre = `Porcentaje de ${etiqueta.toLowerCase()} en A`;
+  boton.replaceChildren(`Porcentaje de ${recortar(etiqueta.toLowerCase(), 28)}`, el('code', {}, formula));
+}
+
 $('#btn-indicador').addEventListener('click', () => {
   const series = exigirSeleccion();
   if (!series) return;
   if (series.length > LETRAS.length) return aviso(`Un indicador admite hasta ${LETRAS.length} variables.`, 'error');
-  $('#indicador-letras').replaceChildren(...series.map((s, i) => el('li', {}, el('b', {}, LETRAS[i]), `${s.nombre} (${s.nivel}${s.anio ? `, ${s.anio}` : ''})`)));
+  // Las columnas de cada variable (sexos, respuestas de una pregunta, categorías de una tabla)
+  // se ofrecen como fichas: así se construye «A.amonestacion_publica / A.total * 100» sin teclear.
+  const etiquetas = etiquetasComponentes(series);
+  const porLetra = series.map(columnasConDatos);
+  $('#indicador-letras').replaceChildren(...series.map((s, i) => el('li', {},
+    el('b', {}, LETRAS[i]), el('div', { class: 'letra-detalle' },
+      el('span', {}, `${s.nombre} (${s.nivel}${s.anio ? `, ${s.anio}` : ''})`),
+      porLetra[i].length > 1 ? fichasDeColumnas(LETRAS[i], porLetra[i], etiquetas) : null))));
+  $('#indicador-columnas-ayuda').hidden = !porLetra.some((c) => c.length > 1);
+  plantillaDeColumna(porLetra[0], etiquetas);
   $('#form-indicador').reset();
   const disponible = porEntidadDisponible(series);
   $('#indicador-por-entidad').disabled = !disponible;
@@ -452,6 +727,25 @@ $('#btn-indicador').addEventListener('click', () => {
     : '(disponible cuando todas las variables tienen valores por entidad federativa)';
   previsualizarIndicador();
   $('#dlg-indicador').showModal();
+});
+// Las fichas de columnas escriben su componente donde esté el cursor.
+$('#indicador-letras').addEventListener('click', (e) => {
+  const ficha = e.target.closest('button[data-token]');
+  if (ficha) insertarEnFormula(ficha.dataset.token);
+});
+// Plantillas: escriben la fórmula (y un nombre, si está vacío) y muestran la vista previa.
+$('#indicador-plantillas').addEventListener('click', (e) => {
+  const boton = e.target.closest('button[data-formula]');
+  if (!boton) return;
+  $('#indicador-formula').value = boton.dataset.formula;
+  $('#indicador-formula').setSelectionRange(boton.dataset.formula.length, boton.dataset.formula.length);
+  if (!$('#indicador-nombre').value.trim()) $('#indicador-nombre').value = boton.dataset.nombre;
+  // La participación por entidad solo tiene sentido con el cálculo por entidad activado.
+  if (/suma\(|promedio\(|min\(|max\(/.test(boton.dataset.formula) && !$('#indicador-por-entidad').disabled) {
+    $('#indicador-por-entidad').checked = true;
+  }
+  previsualizarIndicador();
+  $('#indicador-formula').focus();
 });
 $('#indicador-formula').addEventListener('input', previsualizarIndicador);
 $('#indicador-por-entidad').addEventListener('change', previsualizarIndicador);
@@ -468,8 +762,12 @@ $('#form-indicador').addEventListener('submit', (e) => {
     anio: comun(r.series.map((s) => s.anio ?? null)),
     periodo: comun(r.series.map((s) => s.periodo ?? null)),
     fuente: `Indicador calculado con ${r.series.map((s, i) => `${LETRAS[i]} = ${s.nombre}`).join('; ')}`.slice(0, 1000),
+    // Las letras solo valen dentro de este indicador: se guarda a qué variable corresponde cada
+    // una para poder mostrarlo después (en otro indicador, la "A" puede ser otra variable).
+    letras: r.series.map((s, i) => ({ letra: LETRAS[i], nombre: s.nombre, nivel: s.nivel, anio: s.anio ?? null })),
     formula: r.formula,
     desagregacion: r.porEntidad ? comun(r.series.map((s) => s.desagregacion ?? null)) : null,
+    desglose: r.desglose,
     filas: r.filas,
     resumen: r.resumen,
   }]);
@@ -513,6 +811,11 @@ $('#form-manual').addEventListener('submit', (e) => {
 // ---------------------------------------------------------------------------
 const nombreArchivo = (base, ext) => `${base}-${fechaArchivo()}.${ext}`;
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** Baja unas filas como CSV o como Excel, con el nombre y la hoja que le correspondan. */
+const descargarTabla = (filas, base, hoja, formato) => (formato === 'csv'
+  ? descargar(nombreArchivo(base, 'csv'), aCsv(filas), 'text/csv;charset=utf-8')
+  : descargar(nombreArchivo(base, 'xlsx'), new Blob([aXlsx(filas, zipSync, hoja)], { type: MIME_XLSX })));
 let filasTabla = [];
 
 $('#btn-tabla').addEventListener('click', () => {
@@ -528,8 +831,8 @@ $('#btn-tabla').addEventListener('click', () => {
   if (cuerpo.length > 1000) $('#tabla-ancha').append(el('p', { class: 'vacio' }, `Se muestran 1000 de ${cuerpo.length} filas; la descarga incluye todas.`));
   $('#dlg-tabla').showModal();
 });
-$('#btn-tabla-csv').addEventListener('click', () => descargar(nombreArchivo('tabla', 'csv'), aCsv(filasTabla), 'text/csv;charset=utf-8'));
-$('#btn-tabla-xlsx').addEventListener('click', () => descargar(nombreArchivo('tabla', 'xlsx'), new Blob([aXlsx(filasTabla, zipSync, 'Tabla')], { type: MIME_XLSX })));
+$('#btn-tabla-csv').addEventListener('click', () => descargarTabla(filasTabla, 'tabla', 'Tabla', 'csv'));
+$('#btn-tabla-xlsx').addEventListener('click', () => descargarTabla(filasTabla, 'tabla', 'Tabla', 'xlsx'));
 
 $('#btn-descargar').addEventListener('click', () => {
   $('#form-descargar').alcance.value = estado.seleccion.length ? 'seleccion' : 'todas';
@@ -543,9 +846,193 @@ $('#form-descargar').addEventListener('submit', (e) => {
     e.preventDefault();
     return aviso('No hay variables seleccionadas.', 'error');
   }
-  const filas = filasLargas(series);
-  if (f.formato.value === 'csv') descargar(nombreArchivo('resultados-inegi', 'csv'), aCsv(filas), 'text/csv;charset=utf-8');
-  else descargar(nombreArchivo('resultados-inegi', 'xlsx'), new Blob([aXlsx(filas, zipSync, 'Resultados')], { type: MIME_XLSX }));
+  descargarTabla(filasLargas(series), 'resultados-inegi', 'Resultados', f.formato.value);
+});
+
+// ---------------------------------------------------------------------------
+// Evaluación de viabilidad de indicadores (cuestionario de los diez criterios → matriz)
+// ---------------------------------------------------------------------------
+const formEvaluacion = $('#form-evaluacion');
+let evaluacionEnEdicion = null; // id de la evaluación que se edita; null si es nueva
+let siguienteEjemplo = 0;
+
+/** Arma el cuestionario una sola vez a partir de los criterios de la metodología. */
+function construirCuestionario() {
+  $('#evaluacion-criterios').replaceChildren(...CRITERIOS.map((c) => el('fieldset', { class: 'criterio' },
+    el('legend', {}, `${c.clave}. ${c.nombre}`),
+    el('p', { class: 'criterio-pregunta' }, c.pregunta),
+    el('div', { class: 'escala' }, ESCALA.map((e) => el('label', { class: 'opcion-escala', title: e.descripcion },
+      el('input', { type: 'radio', name: c.clave, value: String(e.valor) }),
+      el('span', {}, e.etiqueta),
+      el('b', {}, String(e.valor))))),
+    el('label', { class: 'etiqueta evidencia' }, 'Evidencia y argumentación',
+      el('textarea', { class: 'campo', name: `ev_${c.clave}`, rows: '2', maxlength: '1000', placeholder: 'Qué se revisó y por qué se asignó esa calificación' })),
+    el('details', { class: 'ayuda' },
+      el('summary', {}, 'Qué evalúa este criterio'),
+      el('p', {}, c.definicion),
+      c.apoyo ? el('ul', {}, c.apoyo.map((a) => el('li', {}, a))) : null))));
+  $('#evaluacion-escala').replaceChildren(...ESCALA.map((e) => el('li', {},
+    el('b', {}, `${e.valor} · ${e.etiqueta}. `), `${e.resumen} ${e.descripcion}`)));
+  $('#evaluacion-cita').textContent = `Criterios tomados de: ${CITA} Documento de carácter preliminar, no aprobado por el Comité Coordinador.`;
+}
+
+/** Celda de la matriz: la puntuación del criterio, o un guion si aún no se responde. */
+const celdaPuntos = (valor) => (esCalificacion(valor)
+  ? el('td', { class: `num puntos p${valor}`, title: ESCALA.find((e) => e.valor === valor).resumen }, String(valor))
+  : el('td', { class: 'num puntos' }, el('span', { class: 'codigo', title: 'Sin responder' }, '—')));
+
+function leerFormulario() {
+  const respuestas = {};
+  const evidencias = {};
+  for (const c of CRITERIOS) {
+    const marcado = formEvaluacion.elements[c.clave].value;
+    if (marcado !== '') respuestas[c.clave] = Number(marcado);
+    const texto = formEvaluacion.elements[`ev_${c.clave}`].value.trim();
+    if (texto) evidencias[c.clave] = texto;
+  }
+  return {
+    nombre: $('#evaluacion-nombre').value.trim(),
+    anio: Number($('#evaluacion-anio').value) || null,
+    fuente: $('#evaluacion-fuente').value.trim(),
+    formula: $('#evaluacion-formula').value.trim(),
+    respuestas,
+    evidencias,
+  };
+}
+
+function escribirFormulario(evaluacion) {
+  formEvaluacion.reset(); // deja todos los botones sin marcar antes de poner los de esta evaluación
+  $('#evaluacion-nombre').value = evaluacion.nombre ?? '';
+  $('#evaluacion-anio').value = evaluacion.anio ?? '';
+  $('#evaluacion-fuente').value = evaluacion.fuente ?? '';
+  $('#evaluacion-formula').value = evaluacion.formula ?? '';
+  for (const c of CRITERIOS) {
+    const valor = evaluacion.respuestas?.[c.clave];
+    if (esCalificacion(valor)) formEvaluacion.elements[c.clave].value = String(valor);
+    formEvaluacion.elements[`ev_${c.clave}`].value = evaluacion.evidencias?.[c.clave] ?? '';
+  }
+  actualizarPrevia();
+}
+
+/** Encabezado de la matriz: una columna por criterio, más el puntaje y la viabilidad. */
+const encabezadoMatriz = (titulo) => [
+  el('th', {}, 'Indicador'),
+  ...CRITERIOS.map((c) => el('th', { class: 'num', title: titulo(c) }, c.clave)),
+  el('th', { class: 'num' }, 'Puntaje'),
+  el('th', { class: 'num' }, 'Viabilidad'),
+];
+
+/** Las celdas de calificación de un indicador. Sin los diez criterios no hay porcentaje. */
+const celdasMatriz = (respuestas) => [
+  ...CRITERIOS.map((c) => celdaPuntos(respuestas?.[c.clave])),
+  el('td', { class: 'num' }, `${puntajeTotal(respuestas)} de ${PUNTAJE_MAXIMO}`),
+  el('td', { class: 'num viabilidad' }, estaCompleta(respuestas) ? `${porcentajeViabilidad(respuestas)}%` : '—'),
+];
+
+/** La fila de la matriz se rellena sola conforme se responde el cuestionario. */
+function actualizarPrevia() {
+  const ev = leerFormulario();
+  const respondidos = criteriosRespondidos(ev.respuestas);
+  const completa = respondidos === CRITERIOS.length;
+  $('#evaluacion-previa').replaceChildren(el('div', { class: 'tabla-contenedor tabla-modal' },
+    el('table', { class: 'tabla-datos tabla-matriz' },
+      el('thead', {}, el('tr', {}, encabezadoMatriz((c) => c.nombre))),
+      el('tbody', {}, el('tr', { class: 'fila-valor' },
+        el('td', {}, ev.nombre || el('span', { class: 'codigo' }, 'Indicador sin nombre')),
+        ...celdasMatriz(ev.respuestas))))));
+  $('#evaluacion-contador').textContent = completa
+    ? `Los ${CRITERIOS.length} criterios están respondidos`
+    : `${respondidos} de ${CRITERIOS.length} criterios respondidos`;
+  $('#btn-guardar-evaluacion').disabled = !completa;
+}
+
+/** Si hay una sola variable seleccionada, se proponen su nombre, año y fuente. */
+function sugerirDesdeSeleccion() {
+  const [serie, ...resto] = seleccionadas();
+  if (!serie || resto.length) return nuevaEvaluacion();
+  // Un indicador del espacio de trabajo llega con su fórmula: la actividad la pide junto a la calificación.
+  return { ...nuevaEvaluacion(), nombre: serie.nombre, anio: serie.anio ?? null, fuente: serie.fuente ?? '', formula: serie.formula ?? '' };
+}
+
+/** Carga una evaluación en el cuestionario; `edita` distingue corregir una de la matriz. */
+function cargarEvaluacion(evaluacion, edita = false) {
+  evaluacionEnEdicion = edita ? evaluacion.id : null;
+  $('#evaluacion-error').textContent = '';
+  escribirFormulario(evaluacion);
+  $('#btn-guardar-evaluacion').textContent = edita ? 'Guardar cambios' : 'Agregar a la matriz';
+}
+
+function abrirEvaluacion(evaluacion = null) {
+  cargarEvaluacion(evaluacion ?? sugerirDesdeSeleccion(), Boolean(evaluacion));
+  $('#dlg-evaluacion').showModal();
+}
+
+for (const id of ['#btn-evaluar', '#btn-evaluar-otro', '#btn-evaluar-inicio']) {
+  $(id).addEventListener('click', () => abrirEvaluacion());
+}
+formEvaluacion.addEventListener('change', actualizarPrevia);
+formEvaluacion.addEventListener('input', (e) => { if (e.target.id === 'evaluacion-nombre') actualizarPrevia(); });
+
+// Los dos casos del documento, para ver la matriz llena y comparar con los resultados publicados.
+$('#btn-ejemplo-evaluacion').addEventListener('click', () => {
+  const caso = CASOS_EJEMPLO[siguienteEjemplo++ % CASOS_EJEMPLO.length];
+  cargarEvaluacion(caso);
+  aviso(`Ejemplo del documento: «${caso.nombre}». Puedes cambiar cualquier respuesta.`);
+});
+
+formEvaluacion.addEventListener('submit', (e) => {
+  if (e.submitter?.value !== 'guardar') return;
+  e.preventDefault();
+  const datos = leerFormulario();
+  if (!datos.nombre) return void ($('#evaluacion-error').textContent = 'Escribe el nombre del indicador que se evalúa.');
+  if (!estaCompleta(datos.respuestas)) {
+    return void ($('#evaluacion-error').textContent = `El porcentaje de viabilidad se calcula sobre los ${CRITERIOS.length} criterios: faltan ${CRITERIOS.length - criteriosRespondidos(datos.respuestas)}.`);
+  }
+  const existente = estado.evaluaciones.find((x) => x.id === evaluacionEnEdicion);
+  if (existente) Object.assign(existente, datos);
+  else estado.evaluaciones.push({ id: nuevoId(), ...datos });
+  guardarCache();
+  pintarTrabajo();
+  $('#dlg-evaluacion').close();
+  aviso(`${datos.nombre}: ${porcentajeViabilidad(datos.respuestas)}% de viabilidad (${puntajeTotal(datos.respuestas)} de ${PUNTAJE_MAXIMO} puntos).`, 'exito');
+});
+
+function pintarEvaluaciones() {
+  const hay = estado.evaluaciones.length > 0;
+  $('#bloque-evaluacion').hidden = !hay;
+  if (!hay) return;
+  $('#encabezado-matriz').replaceChildren(
+    ...encabezadoMatriz((c) => `${c.nombre}: ${c.pregunta}`),
+    el('th', { class: 'col-accion', 'aria-label': 'Quitar' }));
+  $('#cuerpo-matriz').replaceChildren(...estado.evaluaciones.map((ev) => {
+    const editar = el('button', { type: 'button', class: 'mini' }, 'Ver o editar respuestas');
+    editar.addEventListener('click', () => abrirEvaluacion(ev));
+    const quitar = el('button', { type: 'button', class: 'boton-icono eliminar', title: 'Quitar de la matriz', 'aria-label': `Quitar ${ev.nombre} de la matriz` });
+    quitar.addEventListener('click', () => {
+      estado.evaluaciones = estado.evaluaciones.filter((x) => x.id !== ev.id);
+      guardarCache();
+      pintarTrabajo();
+    });
+    const meta = [ev.anio, ev.fuente].filter(Boolean).join(' · ');
+    return el('tr', { class: 'fila-valor' },
+      el('td', {},
+        el('span', { class: 'serie-nombre' }, ev.nombre),
+        // La fórmula va junto a la calificación: la hoja del taller las pide en el mismo bloque.
+        ev.formula ? el('span', { class: 'serie-meta' }, 'Fórmula: ', el('code', {}, ev.formula)) : null,
+        meta ? el('span', { class: 'serie-meta', title: ev.fuente ?? '' }, recortar(meta, 160)) : null,
+        el('div', { class: 'serie-acciones izq' }, editar)),
+      ...celdasMatriz(ev.respuestas),
+      el('td', { class: 'col-accion' }, quitar));
+  }));
+}
+
+$('#btn-descargar-evaluacion').addEventListener('click', () => $('#dlg-descargar-evaluacion').showModal());
+$('#form-descargar-evaluacion').addEventListener('submit', (e) => {
+  if (e.submitter?.value !== 'descargar') return;
+  const detalle = e.target.contenido.value === 'detalle';
+  const filas = detalle ? filasDetalle(estado.evaluaciones) : filasMatriz(estado.evaluaciones);
+  const base = detalle ? 'evaluacion-viabilidad-detalle' : 'matriz-viabilidad';
+  descargarTabla(filas, base, detalle ? 'Detalle' : 'Matriz', e.target.formato.value);
 });
 
 // ---------------------------------------------------------------------------
@@ -554,13 +1041,14 @@ $('#form-descargar').addEventListener('submit', (e) => {
 let mapaActual = null;
 
 async function abrirMapa(serie) {
-  const componentes = COMPONENTES.filter((c) => serie.filas.some((f) => f[c]?.v != null));
+  const componentes = columnasConDatos(serie, { numerico: true });
   if (!componentes.length) return aviso('Esta variable no tiene valores numéricos para mapear.', 'error');
   const categorias = [...new Set(serie.filas.map((f) => f.categoria ?? ''))];
-  $('#mapa-componente').replaceChildren(...componentes.map((c) => el('option', { value: c }, ETIQUETAS[c])));
+  const etiquetas = etiquetasComponentes([serie]);
+  $('#mapa-componente').replaceChildren(...componentes.map((c) => el('option', { value: c }, etiquetas[c] ?? c)));
   $('#mapa-categoria').replaceChildren(...categorias.map((c) => el('option', { value: c }, c || '(sin categoría)')));
   $('#mapa-categoria-etiqueta').hidden = categorias.length < 2;
-  mapaActual = { serie };
+  mapaActual = { serie, etiquetas };
   $('#dlg-mapa').showModal();
   await redibujarMapa();
 }
@@ -570,7 +1058,7 @@ async function redibujarMapa() {
   const comp = $('#mapa-componente').value;
   const cat = $('#mapa-categoria').value;
   const valores = new Map(serie.filas.filter((f) => (f.categoria ?? '') === cat && ENTIDADES[f.clave]).map((f) => [f.clave, f[comp]]));
-  const subtitulo = [ETIQUETAS[comp], cat, serie.anio].filter(Boolean).join(' · ');
+  const subtitulo = [mapaActual.etiquetas[comp] ?? comp, cat, serie.anio].filter(Boolean).join(' · ');
   mapaActual.svg = await dibujarMapa($('#mapa'), { titulo: serie.nombre, subtitulo, fuente: serie.fuente ?? '', valores });
 }
 $('#mapa-componente').addEventListener('change', redibujarMapa);
@@ -596,6 +1084,7 @@ $('#btn-guardar').addEventListener('click', async () => {
     const cuerpo = series.map(({ id, origen, ...s }) => s);
     const { guardadas } = await api.guardarSeries(cuerpo);
     aviso(`${guardadas.length} serie(s) guardadas en la base de datos.`, 'exito');
+    api.listarSeries().then(contarGuardadas).catch(() => {});
   } catch (err) {
     aviso(`No se guardó: ${err.message}`, 'error');
     if (/administrador/i.test(err.message)) {
@@ -612,6 +1101,7 @@ async function pintarGuardadas() {
   contenedor.replaceChildren(el('p', { class: 'vacio' }, 'Cargando…'));
   try {
     const lista = await api.listarSeries();
+    contarGuardadas(lista);
     if (!lista.length) return contenedor.replaceChildren(el('p', { class: 'vacio' }, 'Aún no hay series guardadas.'));
     const fecha = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium' });
     contenedor.replaceChildren(el('table', { class: 'tabla-datos' },
@@ -663,12 +1153,73 @@ $('#btn-guardadas').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Ayuda contextual del inicio
+// ---------------------------------------------------------------------------
+/**
+ * Dos niveles de ayuda, cada uno del tamaño de su contenido: un término del oficio se explica
+ * en una línea (el mismo globo del mapa) y el detalle de un paso, en una tarjeta que se abre
+ * al pulsar su icono «?». Así la pantalla solo muestra lo que hace falta para avanzar.
+ */
+const globoDe = (boton) => $(`#${boton.getAttribute('aria-controls')}`);
+
+function cerrarGlobos(excepto = null) {
+  for (const b of document.querySelectorAll('.globo-boton[aria-expanded="true"]')) {
+    if (b === excepto) continue;
+    b.setAttribute('aria-expanded', 'false');
+    globoDe(b).hidden = true;
+  }
+}
+
+for (const t of document.querySelectorAll('.termino')) {
+  // El globo del término se muestra con el ratón, con el teclado y al tocarlo.
+  const mostrar = () => {
+    const r = t.getBoundingClientRect();
+    mostrarTooltip(t.dataset.ayuda, r.left - 14, r.top);
+  };
+  for (const evento of ['pointerenter', 'focus', 'click']) t.addEventListener(evento, mostrar);
+  for (const evento of ['pointerleave', 'blur']) t.addEventListener(evento, ocultarTooltip);
+}
+
+document.addEventListener('click', (e) => {
+  const boton = e.target.closest('.globo-boton');
+  if (!boton) {
+    if (!e.target.closest('.globo')) cerrarGlobos();
+    return;
+  }
+  cerrarGlobos(boton);
+  const globo = globoDe(boton);
+  const abrir = boton.getAttribute('aria-expanded') !== 'true';
+  boton.setAttribute('aria-expanded', String(abrir));
+  globo.hidden = !abrir;
+  if (!abrir) return;
+  // El globo cuelga de la línea del icono y su punta lo señala, sin salirse del borde
+  // (icono y globo miden su posición desde el mismo paso).
+  globo.style.top = `${boton.offsetTop + boton.offsetHeight + 9}px`;
+  const x = boton.offsetLeft - globo.offsetLeft + boton.offsetWidth / 2 - 4;
+  globo.style.setProperty('--punta', `${Math.min(Math.max(x, 14), globo.offsetWidth - 26)}px`);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const abierto = $('.globo-boton[aria-expanded="true"]');
+  if (!abierto) return;
+  cerrarGlobos();
+  abierto.focus();
+});
+
+// ---------------------------------------------------------------------------
 // Inicio
 // ---------------------------------------------------------------------------
 for (const b of document.querySelectorAll('[data-cerrar]')) b.addEventListener('click', () => b.closest('dialog').close());
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', ocultarTooltip);
+vigilarDialogos();
 
+construirCuestionario();
 leerCache();
 pintarTrabajo();
 pintarPerfil();
-api.sesion().then((p) => { estado.perfil = p; pintarPerfil(); }).catch(() => {});
+api.sesion().then((p) => {
+  estado.perfil = p;
+  pintarPerfil();
+  if (p.bd) return api.listarSeries().then(contarGuardadas);
+}).catch(() => {});

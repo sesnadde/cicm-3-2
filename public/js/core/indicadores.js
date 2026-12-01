@@ -2,7 +2,7 @@
 // Gramática: expr := term (('+'|'-') term)* ; term := unario (('*'|'/') unario)* ;
 // unario := ('-'|'+') unario | potencia ; potencia := primario ('^' unario)? ;
 // primario := número | LETRA ('.' componente)? | función '(' args ')' | '(' expr ')'
-import { COMPONENTES, resumenDe } from './agregacion.js';
+import { COMPONENTES, componentesDe, resumenDe } from './agregacion.js';
 
 export class ErrorFormula extends Error {
   constructor(mensaje, posicion) {
@@ -52,8 +52,22 @@ function tokenizar(texto) {
   return tokens;
 }
 
-/** Analiza una fórmula y devuelve su árbol, las letras que usa y si fija componentes (A.mujeres). */
-export function compilarFormula(texto, letrasDisponibles) {
+/**
+ * "total, hombres o mujeres" — para decir qué puede ir después del punto. Una variable de censo
+ * puede traer decenas de columnas: el mensaje enumera unas cuantas y remite a la lista del diálogo.
+ */
+const MAX_ENUMERADOS = 8;
+function enumerar(xs) {
+  if (xs.length > MAX_ENUMERADOS) return `${xs.slice(0, MAX_ENUMERADOS).join(', ')}… (las columnas de la variable están listadas junto a su letra)`;
+  return xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} o ${xs.at(-1)}`;
+}
+
+/**
+ * Analiza una fórmula y devuelve su árbol, las letras que usa y si fija componentes (A.mujeres).
+ * @param componentesDisponibles columnas que se pueden escribir tras el punto; en las encuestas
+ *   son las respuestas de la pregunta (A.si, A.no), no solo total/hombres/mujeres.
+ */
+export function compilarFormula(texto, letrasDisponibles, componentesDisponibles = COMPONENTES) {
   if (!texto?.trim()) throw new ErrorFormula('Escribe una fórmula.', 0);
   if (texto.length > MAX_LONGITUD) throw new ErrorFormula(`La fórmula excede ${MAX_LONGITUD} caracteres.`, MAX_LONGITUD);
   const tokens = tokenizar(texto);
@@ -117,8 +131,8 @@ export function compilarFormula(texto, letrasDisponibles) {
       if (ver().t !== '.') return { k: 'var', letra: tok.v, comp: null };
       k++;
       const comp = ver();
-      if (comp.t !== 'id' || !COMPONENTES.includes(comp.v.toLowerCase())) {
-        throw new ErrorFormula(`Después de «${tok.v}.» escribe total, hombres o mujeres.`, comp.pos);
+      if (comp.t !== 'id' || !componentesDisponibles.includes(comp.v.toLowerCase())) {
+        throw new ErrorFormula(`Después de «${tok.v}.» escribe ${enumerar(componentesDisponibles)}.`, comp.pos);
       }
       k++;
       explicitos = true;
@@ -144,7 +158,7 @@ const OPERADORES = { '+': (x, y) => x + y, '-': (x, y) => x - y, '*': (x, y) => 
 /** Evalúa el árbol; obtener(letra, componente) devuelve el vector de celdas de esa variable. */
 function evaluar(nodo, obtener, n) {
   switch (nodo.k) {
-    case 'num': return Array.from({ length: n }, () => ({ v: nodo.v, c: null, p: false }));
+    case 'num': return new Array(n).fill({ v: nodo.v, c: null, p: false });
     case 'var': return obtener(nodo.letra, nodo.comp);
     case 'neg': return evaluar(nodo.a, obtener, n).map((x) => (x.v === null ? x : { ...x, v: -x.v }));
     case 'op': {
@@ -185,7 +199,9 @@ const referencias = (nodo) =>
  * @param entradas { A: serie, B: serie, … } con serie.filas = [{clave, unidad, categoria, total, hombres, mujeres}]
  */
 export function calcularIndicador(formula, entradas) {
-  const { arbol, letras, explicitos } = compilarFormula(formula, Object.keys(entradas));
+  // Columnas que el indicador puede usar: las de todas sus variables (clásicas o de encuesta).
+  const componentes = [...new Set(Object.values(entradas).flatMap(componentesDe))];
+  const { arbol, letras, explicitos } = compilarFormula(formula, Object.keys(entradas), componentes);
   const llave = (f) => `${f.clave}\u0000${f.categoria ?? ''}`;
   const filas = new Map();
   const indices = {};
@@ -198,12 +214,14 @@ export function calcularIndicador(formula, entradas) {
   }
   const base = [...filas.entries()];
   const refs = referencias(arbol);
-  const resultado = base.map(([, f]) => ({ ...f, total: null, hombres: null, mujeres: null }));
-  for (const comp of explicitos ? ['total'] : COMPONENTES) {
+  const resultado = base.map(([, f]) => ({ ...f, ...Object.fromEntries(componentes.map((c) => [c, null])) }));
+  // La fila de cada letra se busca una sola vez: el bucle de abajo repite por componente.
+  const porLetra = Object.fromEntries(letras.map((l) => [l, base.map(([k]) => indices[l].get(k))]));
+  for (const comp of explicitos ? ['total'] : componentes) {
     const usado = (ref) => ref.comp ?? comp;
     // null = la fuente no tiene ese componente; se distingue de un valor faltante.
-    const estructural = base.map(([k]) => refs.some((r) => indices[r.letra].get(k)?.[usado(r)] === null));
-    const obtener = (letra, c) => base.map(([k]) => indices[letra].get(k)?.[c ?? comp] ?? VACIA);
+    const estructural = base.map((_, i) => refs.some((r) => porLetra[r.letra][i]?.[usado(r)] === null));
+    const obtener = (letra, c) => porLetra[letra].map((f) => f?.[c ?? comp] ?? VACIA);
     evaluar(arbol, obtener, base.length).forEach((celda, i) => { resultado[i][comp] = estructural[i] ? null : celda; });
   }
   return resultado;
@@ -211,11 +229,14 @@ export function calcularIndicador(formula, entradas) {
 
 /**
  * Indicador sobre el total agregado de cada variable (suma de todas sus observaciones):
- * devuelve un solo valor de total, hombres y mujeres.
+ * devuelve un solo valor por cada columna de las variables que intervienen.
  */
 export function calcularIndicadorTotal(formula, entradas) {
-  const totales = Object.fromEntries(Object.entries(entradas)
-    .map(([letra, serie]) => [letra, { filas: [{ clave: 'TOTAL', unidad: '', categoria: '', ...resumenDe(serie) }] }]));
-  const [{ total, hombres, mujeres }] = calcularIndicador(formula, totales);
-  return { total, hombres, mujeres };
+  // El desglose viaja con la serie sintética: sin él, las columnas volverían a las clásicas.
+  const totales = Object.fromEntries(Object.entries(entradas).map(([letra, serie]) => [letra, {
+    desglose: serie.desglose,
+    filas: [{ clave: 'TOTAL', unidad: '', categoria: '', ...resumenDe(serie) }],
+  }]));
+  const [{ clave, unidad, categoria, ...valores }] = calcularIndicador(formula, totales);
+  return valores;
 }

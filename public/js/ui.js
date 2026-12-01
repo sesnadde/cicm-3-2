@@ -37,10 +37,31 @@ export function celdaValor(celda) {
   return td;
 }
 
+/**
+ * Un <dialog> modal se pinta en la "top layer", por encima de cualquier z-index: los avisos
+ * quedaban tapados por el fondo difuminado del diálogo. Para que se lean siempre, el contenedor
+ * de avisos se muda al diálogo abierto (así comparte esa capa) y vuelve al body al cerrarse.
+ * Mantiene position:fixed, de modo que la esquina en la que aparece no cambia.
+ */
+function reubicarAvisos() {
+  const contenedor = $('#avisos');
+  if (!contenedor) return;
+  const abiertos = document.querySelectorAll('dialog[open]');
+  const destino = abiertos[abiertos.length - 1] ?? document.body;
+  if (contenedor.parentNode !== destino) destino.append(contenedor);
+}
+
 export function aviso(texto, tipo = '') {
   const n = el('div', { class: `aviso ${tipo}` }, texto);
+  reubicarAvisos();
   $('#avisos').append(n);
   setTimeout(() => n.remove(), tipo === 'error' ? 9000 : 5000);
+}
+
+/** Sigue la apertura y el cierre de los diálogos para mantener los avisos en primer plano. */
+export function vigilarDialogos() {
+  const observador = new MutationObserver(reubicarAvisos);
+  for (const d of document.querySelectorAll('dialog')) observador.observe(d, { attributes: true, attributeFilter: ['open'] });
 }
 
 export function descargar(nombre, contenido, tipo) {
@@ -55,7 +76,7 @@ export function descargar(nombre, contenido, tipo) {
 export const fechaArchivo = () => new Date().toISOString().slice(0, 10);
 
 /** Texto comparable sin acentos ni mayúsculas (búsquedas). */
-export const normalizar = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export { normalizar, recortar } from './core/texto.js';
 
 const tooltip = () => $('#tooltip');
 export function mostrarTooltip(texto, x, y) {

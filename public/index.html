@@ -19,7 +19,7 @@
     <nav class="nav">
       <button type="button" class="nav-boton" id="btn-guardadas" hidden>Series guardadas</button>
       <div class="perfil">
-        <button type="button" class="nav-boton perfil-boton" id="btn-perfil" aria-haspopup="menu" aria-expanded="false">USUARIO</button>
+        <button type="button" class="nav-boton perfil-boton" id="btn-perfil" aria-haspopup="menu" aria-expanded="false" hidden>Iniciar sesión</button>
         <div class="menu" id="menu-perfil" role="menu" hidden>
           <p class="menu-info" id="perfil-info">Perfil público: procesas datos sin guardarlos.</p>
           <button type="button" role="menuitem" id="btn-login">Iniciar sesión como administrador</button>
@@ -33,16 +33,78 @@
     <!-- Paso 1: instrucciones y carga -->
     <section id="vista-inicio" class="vista inicio">
       <div class="inicio-texto">
-        <p class="antetitulo">Datos abiertos · Censos de gobierno</p>
         <h1 class="titulo-inicio">Procesa los datos abiertos del INEGI</h1>
-        <p class="entrada">Convierte los paquetes CSV de los censos de gobierno en tablas, indicadores y mapas por entidad federativa, listos para descargar.</p>
-        <h2 class="titulo-seccion">Instrucciones</h2>
+        <p class="entrada">Convierte los paquetes CSV de los censos de gobierno y de las encuestas (como la ENCIG) en tablas, indicadores y mapas por entidad federativa, listos para descargar.</p>
+
+        <h2 class="titulo-seccion">Tres pasos</h2>
+        <!-- Cada paso cabe en una línea; el detalle vive en su globo de ayuda, y los términos
+             del oficio (desagregar, factor de expansión) en un globo de una sola línea. -->
         <ol class="instrucciones">
-          <li>Descarga de <a href="https://www.inegi.org.mx/datosabiertos/" target="_blank" rel="noopener noreferrer">inegi.org.mx</a> el paquete de <strong>datos abiertos en CSV</strong> (archivo ZIP) de un censo de gobierno, por ejemplo el CNGE (estatal) o el CNGF (federal).</li>
-          <li>Arrastra el ZIP al recuadro o selecciónalo. Puedes cargar varios.</li>
-          <li>Elige las variables de interés y, si lo necesitas, desagrégalas por una categoría.</li>
-          <li>Crea tablas o indicadores, visualiza mapas por entidad y descarga los resultados.</li>
+          <li>
+            <strong>Descarga un paquete del INEGI.</strong>
+            En el <a href="https://www.inegi.org.mx/programas/" target="_blank" rel="noopener noreferrer">listado de programas</a>, pestaña <em>Datos abiertos</em>, pulsa el botón verde <strong>CSV</strong> del módulo que te interese.
+            <button type="button" class="globo-boton" aria-expanded="false" aria-controls="globo-descarga" aria-label="Ver la ruta completa hasta el archivo ZIP">?</button>
+            <div class="globo" id="globo-descarga" role="dialog" aria-labelledby="globo-descarga-titulo" hidden>
+              <h3 class="globo-titulo" id="globo-descarga-titulo">La ruta completa hasta el ZIP</h3>
+              <ol class="globo-pasos">
+                <li>En el listado de programas, elige en la cuarta columna <strong>Información de Gobierno, Seguridad Pública e Impartición de Justicia</strong>.</li>
+                <li>Despliega <strong>Censos</strong> (para una encuesta, <strong>Encuestas</strong>; el resto del recorrido es igual).</li>
+                <li>Elige el ámbito: <strong>Gobierno Federal</strong>, <strong>Estatal</strong> o <strong>Municipal</strong>.</li>
+                <li>Elige el poder u órgano: <strong>Ejecutivo</strong>, <strong>Judicial</strong> u <strong>Organismos Autónomos</strong>.</li>
+                <li>Elige el censo, por ejemplo el <strong>CNGF</strong>. En el ámbito federal también están el CNPJF, el CNSPF y el CNSIPEF.</li>
+                <li>Elige el <strong>año</strong> en el menú de la izquierda. El CNGF ofrece de 2017 a 2025.</li>
+                <li>Abre la pestaña <strong>Datos abiertos</strong>, no «Documentación» ni «Tabulados».</li>
+                <li>En <strong>Archivos para descarga</strong>, despliega el grupo y pulsa el botón verde <strong>CSV</strong> del módulo: <em>Recursos humanos</em>, <em>Control interno y anticorrupción</em>… Baja un ZIP como <code>ctrl_interno_anticorrup_cngf2024_csv.zip</code>.</li>
+              </ol>
+              <p class="globo-nota"><strong>Atajo:</strong> la dirección de cada censo y año es predecible. <code>inegi.org.mx/programas/cngf/2024/</code> abre el CNGF 2024; cambia las siglas y el año.</p>
+              <p class="globo-nota"><strong>Un módulo a la vez.</strong> Descárgalos uno por uno y cárgalos aquí juntos.</p>
+            </div>
+          </li>
+          <li>
+            <strong>Arrastra el ZIP al recuadro.</strong>
+            Puedes cargar varios a la vez: por ejemplo el mismo módulo de dos años, para comparar.
+            <button type="button" class="globo-boton" aria-expanded="false" aria-controls="globo-archivos" aria-label="Ver qué archivos acepta el portal">?</button>
+            <div class="globo" id="globo-archivos" role="dialog" aria-labelledby="globo-archivos-titulo" hidden>
+              <h3 class="globo-titulo" id="globo-archivos-titulo">Qué archivos acepta</h3>
+              <p>Cualquier paquete de datos abiertos <strong>en CSV</strong> cuyo ZIP traiga la estructura del INEGI: las carpetas <code>conjunto_de_datos</code>, <code>diccionario_de_datos</code> y <code>catalogos</code>.</p>
+              <p class="globo-nota"><strong>Probados:</strong> CNGF 2022 a 2025, CNGE 2023 y 2025, y la ENCIG 2025. Otros años y programas con la misma estructura también funcionan.</p>
+              <p class="globo-nota"><strong>No sirven</strong> los tabulados predefinidos ni otros formatos (XLSX, PDF, DTA). Si cargas un ZIP con otra estructura, el portal te lo dice y no se pierde nada.</p>
+              <p class="globo-nota"><strong>Encuestas:</strong> su ZIP viene entero, con una carpeta por sección del cuestionario, y trae microdatos (una fila por persona, vivienda o trámite). Cárgalo completo, no sección por sección.</p>
+            </div>
+          </li>
+          <li>
+            <strong>Elige variables y arma el resultado.</strong>
+            Tablas, indicadores y mapas por entidad, con la opción de
+            <button type="button" class="termino" data-ayuda="Partir una variable por una categoría de su tabla: sexo, tipo de autoridad, tipo de trámite… Cada tabla ofrece las suyas.">desagregar</button>
+            por categoría. Se descargan en Excel o CSV.
+            <button type="button" class="globo-boton" aria-expanded="false" aria-controls="globo-variables" aria-label="Ver cómo se organizan las variables">?</button>
+            <div class="globo" id="globo-variables" role="dialog" aria-labelledby="globo-variables-titulo" hidden>
+              <h3 class="globo-titulo" id="globo-variables-titulo">Cómo se organizan las variables</h3>
+              <p>En los <strong>censos</strong>, las categorías de una tabla son <strong>columnas</strong> de una misma variable (tipo de sanción, rango de edad, grupo atendido…), y hay una variable por cada sexo que la tabla distingue: Total, Hombres, Mujeres y, cuando existe, No especificado.</p>
+              <p class="globo-nota">En las <strong>encuestas</strong> pasa lo mismo: cada pregunta es una variable y sus respuestas son sus columnas (Sí, No, Mucha confianza…).</p>
+              <p class="globo-nota">Ahí las cifras son <strong>estimaciones de población</strong>, calculadas con el
+                <button type="button" class="termino" data-ayuda="El peso que el INEGI asigna a cada registro para que la muestra represente a toda la población. En la ENCIG es FAC_P18: personas de 18 años y más en ciudades de 100 mil habitantes o más.">factor de expansión</button>
+                que publica el INEGI. Cada pregunta trae además «Número de registros (muestra)», que es cuánta gente respondió, y las de cantidad o calificación traen «Suma» y «Promedio».</p>
+            </div>
+          </li>
         </ol>
+
+        <h2 class="titulo-seccion">Para qué sirve</h2>
+        <p class="entrada-corta">Un <strong>indicador</strong> combina dos o más variables con una fórmula. Las variables que elijas se nombran <code>A</code>, <code>B</code>, <code>C</code>… en el orden en que las seleccionas, y esas letras valen solo dentro del indicador que estás creando.</p>
+        <ul class="ejemplos-indicador">
+          <li><strong>Porcentaje de mujeres en el personal.</strong> Una sola variable de Recursos humanos: <code>A.mujeres / A.total * 100</code>.</li>
+          <li><strong>Denuncias por cada 100 servidores públicos.</strong> Denuncias recibidas entre personal adscrito: <code>A / B * 100</code>.</li>
+          <li><strong>Variación entre dos años.</strong> Carga el mismo módulo de dos años: <code>(A - B) / B * 100</code>.</li>
+        </ul>
+        <details class="ayuda mas-ejemplos">
+          <summary>Cuatro ejemplos más</summary>
+          <ul>
+            <li><strong>Cobertura de códigos de ética.</strong> Instituciones con código de ética entre el total de instituciones: <code>A / B * 100</code>.</li>
+            <li><strong>Participación de una entidad en el total nacional.</strong> Marcando «calcular por entidad»: <code>A / suma(A) * 100</code>.</li>
+            <li><strong>Percepción de corrupción (ENCIG).</strong> Población que responde «Muy frecuente» entre el total de respuestas de la misma pregunta: <code>A / B * 100</code>.</li>
+            <li><strong>Calificación promedio de un servicio (ENCIG).</strong> La variable «Promedio» de la pregunta de calificación, directamente en el mapa.</li>
+          </ul>
+        </details>
       </div>
       <div class="inicio-carga">
         <label class="zona-carga" id="zona-carga">
@@ -53,6 +115,11 @@
           <span class="zona-meta">Paquete de datos abiertos en CSV · puedes cargar varios</span>
         </label>
         <p class="nota-privacidad"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Los archivos se procesan en tu navegador: no se envían a ningún servidor.</p>
+        <div class="atajo-evaluacion">
+          <h2 class="titulo-atajo">Evaluar la viabilidad de un indicador</h2>
+          <p>Responde el cuestionario de los diez criterios de la metodología de viabilidad y la matriz de evaluación se llena sola. No necesitas cargar ningún archivo.</p>
+          <button type="button" class="boton-gris" id="btn-evaluar-inicio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l2 2 4-4"/><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>Evaluar indicador</button>
+        </div>
       </div>
     </section>
 
@@ -68,33 +135,57 @@
         <div class="barra-grupo">
           <button type="button" class="boton-gris" id="btn-tabla"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/></svg>Crear tabla</button>
           <button type="button" class="boton-gris" id="btn-indicador"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>Crear indicador</button>
+          <button type="button" class="boton-gris" id="btn-evaluar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l2 2 4-4"/><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>Evaluar indicador</button>
           <button type="button" class="boton-gris" id="btn-descargar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Descargar</button>
           <button type="button" class="boton-primario" id="btn-guardar" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>Guardar en base de datos</button>
         </div>
       </div>
+      <input type="search" id="buscar-serie" class="campo buscar-trabajo" placeholder="Buscar entre las variables del espacio de trabajo…" aria-label="Buscar entre las variables del espacio de trabajo">
       <p class="ayuda-seleccion" id="ayuda-seleccion" aria-live="polite"></p>
       <div class="tabla-contenedor">
         <table class="tabla-datos" id="tabla-trabajo">
           <thead>
-            <tr>
+            <!-- Las columnas de componentes (Total/Hombres/Mujeres) las repinta pintarTrabajo
+                 según lo que traigan las variables cargadas. -->
+            <tr id="encabezado-trabajo">
               <th class="col-check"><input type="checkbox" id="check-todas" aria-label="Seleccionar todas las variables"></th>
               <th>Variable</th>
               <th>Nivel</th>
               <th>Año</th>
               <th>Estado/Institución</th>
               <th class="num">Total</th>
-              <th class="num">Hombres</th>
-              <th class="num">Mujeres</th>
               <th class="col-accion" aria-label="Eliminar"></th>
             </tr>
           </thead>
         </table>
       </div>
-      <p class="leyenda-codigos">
+      <p class="leyenda-codigos" id="leyenda-trabajo">
         <abbr title="No aplica">NA</abbr> No aplica · <abbr title="No cuenta con elementos para responder">NSS</abbr> No cuenta con elementos para responder ·
         <abbr title="Información no disponible">ND</abbr> Información no disponible · <abbr title="No publicable">NP</abbr> No publicable ·
         — la fuente no trae ese dato · * suma parcial: se omitieron registros NSS/ND/NP
       </p>
+
+      <!-- Matriz de evaluación de viabilidad: se llena con cada cuestionario respondido -->
+      <section class="bloque" id="bloque-evaluacion" hidden>
+        <div class="barra">
+          <h2 class="titulo-bloque">Matriz de evaluación de viabilidad</h2>
+          <div class="barra-grupo">
+            <button type="button" class="boton-gris" id="btn-evaluar-otro"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Evaluar otro indicador</button>
+            <button type="button" class="boton-gris" id="btn-descargar-evaluacion"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Descargar matriz</button>
+          </div>
+        </div>
+        <p class="sub">Cada renglón es un indicador; las diez columnas centrales registran la puntuación de cada criterio y la última, el porcentaje de viabilidad resultante.</p>
+        <div class="tabla-contenedor">
+          <table class="tabla-datos tabla-matriz" id="tabla-matriz">
+            <thead><tr id="encabezado-matriz"></tr></thead>
+            <tbody id="cuerpo-matriz"></tbody>
+          </table>
+        </div>
+        <p class="leyenda-codigos">
+          <b>2</b> Sí: cumple totalmente · <b>1</b> Parcialmente · <b>0</b> No cumple ·
+          Porcentaje de viabilidad = (puntaje total ÷ 20) × 100
+        </p>
+      </section>
     </section>
   </main>
 
@@ -113,7 +204,7 @@
       <p class="advertencias" id="advertencias" hidden></p>
     </div>
     <div class="pie">
-      <button type="button" class="boton-gris" id="btn-vaciar">Vaciar</button>
+      <button type="button" class="boton-gris" id="btn-vaciar" disabled>Vaciar selección</button>
       <button type="button" class="boton-primario" id="btn-siguiente" disabled>Siguiente</button>
     </div>
   </dialog>
@@ -121,6 +212,7 @@
   <dialog id="dlg-indicador" class="dialogo" aria-labelledby="dlg-indicador-titulo">
     <form method="dialog" id="form-indicador">
       <h2 id="dlg-indicador-titulo">Crear indicador</h2>
+      <p class="plantillas-titulo" id="indicador-columnas-ayuda" hidden>Pulsa una columna de la lista para escribirla en la fórmula (p. ej. <code>A.mujeres</code>).</p>
       <ul class="letras" id="indicador-letras"></ul>
       <label class="etiqueta">Nombre del indicador
         <input class="campo" id="indicador-nombre" required maxlength="300" placeholder="Ej. Porcentaje de mujeres en el personal adscrito">
@@ -128,6 +220,14 @@
       <label class="etiqueta">Fórmula
         <input class="campo campo-formula" id="indicador-formula" required maxlength="500" autocomplete="off" spellcheck="false" placeholder="Ej. A / B * 100">
       </label>
+      <p class="plantillas-titulo">Plantillas frecuentes (se escriben en la fórmula):</p>
+      <ul class="plantillas" id="indicador-plantillas">
+        <li><button type="button" class="mini" data-formula="A / B * 100" data-nombre="Porcentaje de A respecto de B">Porcentaje <code>A / B * 100</code></button></li>
+        <li id="plantilla-columna"><button type="button" class="mini" data-formula="A.mujeres / A.total * 100" data-nombre="Porcentaje de mujeres en A">Porcentaje de mujeres <code>A.mujeres / A.total * 100</code></button></li>
+        <li><button type="button" class="mini" data-formula="A / B * 100000" data-nombre="Tasa de A por cada 100 mil B">Tasa por 100 mil <code>A / B * 100000</code></button></li>
+        <li><button type="button" class="mini" data-formula="(A - B) / B * 100" data-nombre="Variación porcentual de B a A">Variación % <code>(A - B) / B * 100</code></button></li>
+        <li><button type="button" class="mini" data-formula="A / suma(A) * 100" data-nombre="Participación de cada entidad en el total de A">Participación por entidad <code>A / suma(A) * 100</code></button></li>
+      </ul>
       <p class="error" id="indicador-error" role="alert"></p>
       <label class="opcion-check">
         <input type="checkbox" id="indicador-por-entidad">
@@ -140,13 +240,14 @@
           <li><code>+ - * / ^</code> y paréntesis. Las letras son las variables seleccionadas.</li>
           <li>Funciones: <code>abs(x)</code>, <code>raiz(x)</code>, <code>ln(x)</code>, <code>log(x)</code> (base 10), <code>redondear(x, decimales)</code>.</li>
           <li>Ejemplos: porcentaje <code>A / B * 100</code> · tasa por 100 mil <code>A / B * 100000</code> · diferencia <code>A - B</code>.</li>
-          <li>Para combinar componentes usa <code>A.total</code>, <code>A.hombres</code> o <code>A.mujeres</code>; el resultado queda en la columna Total. Ej. porcentaje de mujeres: <code>A.mujeres / A.total * 100</code>.</li>
+          <li>Cada variable lista sus <strong>columnas</strong> junto a su letra, arriba: pulsa una y se escribe sola en la fórmula, donde esté el cursor. Son los sexos (<code>A.mujeres</code>), las respuestas de una pregunta (<code>A.si</code>) o las categorías de la tabla (<code>A.amonestacion_publica</code>).</li>
+          <li>Al nombrar una columna, el resultado queda en la columna Total. Ej. peso de una sanción en el total: <code>A.amonestacion_publica / A.total * 100</code>.</li>
           <li>Solo al calcular por entidad: <code>suma(x)</code>, <code>promedio(x)</code>, <code>min(x)</code> y <code>max(x)</code> operan sobre las 32 entidades. Ej. participación <code>A / suma(A) * 100</code>.</li>
         </ul>
       </details>
       <div class="vista-previa" id="indicador-previa"></div>
       <div class="pie">
-        <button type="submit" value="cancelar" class="boton-gris" formnovalidate>Cancelar</button>
+        <button type="button" data-cerrar class="boton-gris">Cancelar</button>
         <button type="submit" value="crear" class="boton-primario" id="btn-crear-indicador">Crear indicador</button>
       </div>
     </form>
@@ -176,8 +277,82 @@
       <button type="button" class="enlace" id="btn-rellenar">Rellenar con las 32 entidades</button>
       <p class="error" id="manual-error" role="alert"></p>
       <div class="pie">
-        <button type="submit" value="cancelar" class="boton-gris" formnovalidate>Cancelar</button>
+        <button type="button" data-cerrar class="boton-gris">Cancelar</button>
         <button type="submit" value="agregar" class="boton-primario">Agregar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-evaluacion" class="dialogo dialogo-ancho" aria-labelledby="dlg-evaluacion-titulo">
+    <form method="dialog" id="form-evaluacion">
+      <h2 id="dlg-evaluacion-titulo">Evaluar indicador</h2>
+      <p class="sub">
+        Cuestionario de los diez criterios de la metodología de viabilidad. Responde <b>Sí</b> (2 puntos),
+        <b>Parcialmente</b> (1) o <b>No</b> (0) y la matriz se va llenando sola.
+        <button type="button" class="enlace" id="btn-ejemplo-evaluacion">Ver un ejemplo resuelto</button>
+      </p>
+      <div class="fila-campos">
+        <label class="etiqueta crece">Nombre del indicador
+          <input class="campo" id="evaluacion-nombre" required maxlength="300" placeholder="Ej. Tasa de incidencia de la corrupción a nivel estatal">
+        </label>
+        <label class="etiqueta">Año
+          <input class="campo campo-corto" id="evaluacion-anio" type="number" min="1900" max="2100" step="1">
+        </label>
+      </div>
+      <label class="etiqueta">Fuente del indicador (opcional)
+        <input class="campo" id="evaluacion-fuente" maxlength="500" placeholder="Ej. INEGI. ENCIG 2025. Catálogo Nacional de Indicadores del SNIEG">
+      </label>
+      <label class="etiqueta">Fórmula del indicador (opcional)
+        <input class="campo campo-formula" id="evaluacion-formula" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Ej. A / B * 100000">
+        <span class="sub">Si evalúas un indicador del espacio de trabajo, se copia sola.</span>
+      </label>
+
+      <!-- La fila de la matriz se repinta con cada respuesta; quien use lector de pantalla
+           escucha el contador del pie, no la tabla entera cada vez. -->
+      <div class="matriz-viva" id="evaluacion-previa"></div>
+
+      <div id="evaluacion-criterios"></div>
+
+      <details class="ayuda">
+        <summary>Escala de evaluación y origen de la metodología</summary>
+        <ul id="evaluacion-escala"></ul>
+        <p>
+          Al evaluarse diez criterios, cada indicador puede obtener un máximo de 20 puntos. El porcentaje de
+          viabilidad se obtiene dividiendo el puntaje total entre 20 y multiplicándolo por 100; las puntuaciones
+          no se redondean ni se ajustan. La matriz sistematiza los resultados y no sustituye el análisis
+          cualitativo que sustenta cada valoración: por eso cada criterio pide su evidencia y argumentación.
+        </p>
+        <p class="sub" id="evaluacion-cita"></p>
+      </details>
+
+      <p class="error" id="evaluacion-error" role="alert"></p>
+      <div class="pie">
+        <button type="button" data-cerrar class="boton-gris">Cancelar</button>
+        <div class="pie-grupo">
+          <span class="contador-criterios" id="evaluacion-contador" aria-live="polite"></span>
+          <button type="submit" value="guardar" class="boton-primario" id="btn-guardar-evaluacion">Agregar a la matriz</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-descargar-evaluacion" class="dialogo dialogo-angosto" aria-labelledby="dlg-descargar-evaluacion-titulo">
+    <form method="dialog" id="form-descargar-evaluacion">
+      <h2 id="dlg-descargar-evaluacion-titulo">Descargar la evaluación</h2>
+      <fieldset class="opciones">
+        <legend>Qué descargar</legend>
+        <label><input type="radio" name="contenido" value="matriz" checked> La matriz</label>
+        <label><input type="radio" name="contenido" value="detalle"> El detalle con la argumentación</label>
+      </fieldset>
+      <p class="sub">La matriz lleva un renglón por indicador con sus diez criterios y su viabilidad; el detalle, un renglón por criterio con la pregunta guía, la respuesta y la evidencia que la sustenta.</p>
+      <fieldset class="opciones">
+        <legend>Formato</legend>
+        <label><input type="radio" name="formato" value="xlsx" checked> Excel (.xlsx)</label>
+        <label><input type="radio" name="formato" value="csv"> CSV (UTF-8)</label>
+      </fieldset>
+      <div class="pie">
+        <button type="button" data-cerrar class="boton-gris">Cancelar</button>
+        <button type="submit" value="descargar" class="boton-primario">Descargar</button>
       </div>
     </form>
   </dialog>
@@ -209,7 +384,7 @@
         <label><input type="radio" name="formato" value="csv"> CSV (UTF-8)</label>
       </fieldset>
       <div class="pie">
-        <button type="submit" value="cancelar" class="boton-gris" formnovalidate>Cancelar</button>
+        <button type="button" data-cerrar class="boton-gris">Cancelar</button>
         <button type="submit" value="descargar" class="boton-primario">Descargar</button>
       </div>
     </form>
@@ -249,11 +424,17 @@
         <input class="campo" id="login-email" type="email" autocomplete="username" required maxlength="320">
       </label>
       <label class="etiqueta">Contraseña
-        <input class="campo" id="login-password" type="password" autocomplete="current-password" required maxlength="200">
+        <span class="campo-con-boton">
+          <input class="campo" id="login-password" type="password" autocomplete="current-password" required maxlength="200">
+          <button type="button" class="ver-clave" id="btn-ver-clave" aria-pressed="false" aria-label="Mostrar contraseña" title="Mostrar contraseña">
+            <svg class="ico-ojo" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="ico-ojo-tachado" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12s3.6-7 10-7c2 0 3.7.7 5.1 1.6M22 12s-3.6 7-10 7c-2 0-3.7-.7-5.1-1.6"/><path d="m3 3 18 18"/></svg>
+          </button>
+        </span>
       </label>
       <p class="error" id="login-error" role="alert"></p>
       <div class="pie">
-        <button type="submit" value="cancelar" class="boton-gris" formnovalidate>Cancelar</button>
+        <button type="button" data-cerrar class="boton-gris">Cancelar</button>
         <button type="submit" value="entrar" class="boton-primario">Entrar</button>
       </div>
     </form>
