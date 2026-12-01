@@ -1,7 +1,7 @@
 # Análisis de los paquetes de datos abiertos del INEGI
 
 Base empírica: 8 paquetes CSV de los censos de gobierno 2025 (CNGE: estatal; CNGF: federal),
-con 157 tablas y 1 079 variables detectadas. La prueba `test/paquetes-reales.test.js` vuelve a
+con 157 tablas y 445 variables detectadas. La prueba `test/paquetes-reales.test.js` vuelve a
 leer y calcular todas las tablas cuando los ZIP están disponibles en `../INEGI` o `INEGI_DIR`.
 
 | Paquete | Censo | Tablas |
@@ -62,24 +62,54 @@ Todas las columnas numéricas tienen catálogo con el mismo nombre (`catalogos/<
 dibuja 01–32. Otras columnas de catálogo (`autoinst_y`, `tramitse_r`, `puebindi_c`, `rnspni1`…) son
 **dimensiones** por las que se puede desagregar; `nombre1` (texto) también.
 
-## 4. Desagregación por sexo
+## 4. De columnas del diccionario a variables con columnas
 
-Las columnas de una misma variable se reconocen por la DESCRIPCION, no por el nombre (los
-prefijos varían: `sexostt/sexos1/sexos2`, `regcpftt/regcpf1…`, `edanis1/edani3…`). Regla:
+Una tabla de censo trae ya agregadas dos cosas distintas en sus columnas: **los sexos** de una
+misma cantidad y **las categorías** de un rubro (tipo de sanción, rango de edad, grupo atendido…).
+Las dos son desagregaciones de lo mismo, así que las dos se vuelven **columnas de una sola
+variable**, no variables sueltas. Todo se deduce de la DESCRIPCION, no del nombre de la columna
+(los prefijos varían: `sexostt/sexos1/sexos2`, `regcpftt/regcpf1…`, `edanis1/edani3…`).
 
-1. Se divide la descripción por `" - "`; el último segmento define el rol:
-   `Total`/`Subtotal` → total, `Hombres` → hombres, `Mujeres` → mujeres; cualquier otro → total.
-2. El resto es la base de la variable; un segmento final `Total` se elimina
-   (`"Total - Hombres"` y `"Confianza - Total - Hombres"` pertenecen a la variable sin "Total").
-3. Si dos columnas compiten por el mismo rol de la misma base, la segunda se vuelve variable propia.
-4. En las columnas de **marca** (0/1) no se buscan sexos: en `programa_social m1s3p7`,
-   "Grupo vulnerable - Mujeres" es una categoría de población, no una desagregación por sexo.
+**Paso 1 · agrupar por sexo.** Se divide la descripción por `" - "`; el último segmento define el
+rol: `Total`/`Subtotal` → total, `Hombres` → hombres, `Mujeres` → mujeres; cualquier otro → total.
+El resto es la etiqueta del grupo, y un segmento final `Total` se elimina (`"Total - Hombres"` y
+`"Confianza - Total - Hombres"` pertenecen al grupo sin "Total"). Si dos columnas compiten por el
+mismo rol del mismo grupo, la segunda se vuelve variable propia. En las columnas de **marca**
+(0/1) no se buscan sexos: en `programa_social m1s3p7`, "Grupo vulnerable - Mujeres" es una
+categoría de población, no una desagregación por sexo.
 
-Resultado en los 8 paquetes (1 079 variables): 302 con total, hombres y mujeres; 14 solo con
-hombres y mujeres (p. ej. "Ocupadas": la fuente no publica su total y se muestra "—"); 419 conteos
-sin desagregación por sexo; 187 marcas; y 157 **Número de registros** (una por tabla), que
-combinado con una desagregación permite analizar las 17 tablas puramente categóricas
-(p. ej. "Existencia de código de ética: Sí/No" por entidad).
+**Paso 2 · el tercer sexo.** `"X - No especificado"` es el sexo no especificado de X —no otra
+categoría— cuando no trae columnas propias y X sí distingue hombres y mujeres. Es el caso de
+`saisexnt` en `m1s5p24`: antes aparecía como una variable suelta ("Total - No especificado", 371
+personas) sin relación visible con su total. En `m1s3p5`, en cambio, "Personal adscrito - No
+identificado" sí trae sus propios hombres y mujeres: ahí es una categoría.
+
+**Paso 3 · familias de categorías.** Cada grupo cuelga del grupo más específico cuya etiqueta lo
+prefija ("Auditorías aplicadas" es el padre de "Auditorías aplicadas - Desempeño"). Las categorías
+sin prefijo ("Total || Amonestación pública || Amonestación privada…") cuelgan del total de la
+tabla. Los rubros que no tienen ningún total que los encabece se reúnen por su primer segmento
+("Grupo vulnerable - …", "Medio de presentación - …") o, si tampoco lo comparten, porque todas son
+marcas de la misma tabla; su columna "Total" queda en "—", porque ningún total se publica.
+
+**Paso 4 · una variable por sexo.** Un grupo con hijos da una variable por cada sexo que él mismo
+distingue, con las categorías en columnas: `m1s5p24` pasa de 16 variables a **Total, Hombres,
+Mujeres y No especificado**, cada una con las ocho sanciones en columnas. Si la fuente no publica
+el total de una categoría, esa columna queda vacía ("—"): sumar sus sexos inventaría un dato que
+el INEGI no da, por la misma razón que el total de una variable tampoco se calcula como H+M. Y lo
+que no cabe en ninguna columna —el sexo que la tabla solo desglosa dentro de la categoría, como
+en `m1s2pcp1_2` (grupo jerárquico × plaza × sexo)— sigue siendo una variable propia: **ninguna
+columna sumable del diccionario queda sin salida**, y la prueba de paquetes reales lo comprueba.
+
+Cada columna recibe una clave escribible en una fórmula (`A.amonestacion_publica`), derivada de su
+etiqueta; si choca con una reservada se numera (`A.mujeres_2` para la categoría "Mujeres" de una
+marca).
+
+Resultado en los 8 paquetes: **445 variables** en vez de 1 079. De ellas, 189 traen columnas
+propias (6,6 en promedio) y cubren 86 de las 157 tablas; 33 de esas familias no tienen total
+publicado (los rubros marcados, sobre todo) y dejan esa columna en "—"; 99 son variables simples
+(33 con sexo, 15 solo con sexos porque la fuente no publica el total); y 157 son **Número de registros**
+(una por tabla), que combinada con una desagregación permite analizar las 17 tablas puramente
+categóricas (p. ej. "Existencia de código de ética: Sí/No" por entidad).
 
 ## 5. Valores especiales y trampas detectadas
 
@@ -106,3 +136,124 @@ Valores calculados por el portal y comparados con un cálculo independiente (Pyt
 | CNGF m1s2p3, Secretaría de Gobernación | 3 327 / 1 627 / 1 700 |
 | CNGE m1s5p28a, CDMX (sin duplicar fila TOTAL) | 397 |
 | CNGE m1s2p1, solicitudes recibidas (32 entidades) | 288 739 825 |
+| CNGE m1s5p24, sancionadas: Total / Hombres / Mujeres / No especificado | 7 024 / 3 965 / 2 688 / 371 |
+| CNGE m1s5p24, columna "Amonestación pública" de esas cuatro variables | 1 993 / 1 199 / 630 / 164 |
+
+---
+
+# Microdatos de encuesta (ENCIG)
+
+Base empírica: `conjunto_de_datos_encig2025_csv.zip` (28 MB comprimidos, 565 MB en CSV), del que
+el portal deriva **351 tablas** y **850 variables**. La prueba `test/paquetes-reales.test.js`
+lo vuelve a leer y calcular cuando el ZIP está en `INEGI_DIR`, en `../INEGI` o en la raíz del
+repositorio. El lector vive en [`public/js/core/encig.js`](../public/js/core/encig.js) y sirve
+para cualquier encuesta del INEGI con esta estructura, no solo para la ENCIG.
+
+## 1. Estructura: un ZIP con varias carpetas
+
+A diferencia de los censos, el ZIP de la encuesta no es un módulo sino **la encuesta completa**,
+con una carpeta por sección del cuestionario y sin índice de tablas:
+
+```
+0_indice_tablas_encig_2025.csv                 1.ª línea: título; luego archivo → descripción
+conjunto_de_datos_encig2025_01_sec_11/
+├── conjunto_de_datos/conjunto_de_datos_encig2025_01_sec_11.csv   MICRODATOS
+├── diccionario_de_datos/diccionario_de_datos_encig2025_01_sec_11.csv
+├── catalogos/<columna>.csv                    sin sufijo de censo y año
+└── metadatos/metadatos_encig_2025.txt
+```
+
+El nombre del archivo de datos repite el de la carpeta y el del diccionario cambia el prefijo:
+`conjunto_de_datos_<X>.csv` → `diccionario_de_datos_<X>.csv`. La detección busca carpetas con
+ese par; si el ZIP trae `conjunto_de_datos/0_indice_*.csv` se lee como censo, no como encuesta.
+
+| Sección (ENCIG 2025) | Filas | CSV | Unidad de la fila | Factor |
+|---|---|---|---|---|
+| `01_sec1_A_3_4_5_8_9_10` | 40 136 | 46 MB | persona seleccionada | `FAC_P18` |
+| `01_sec_11` | 40 136 | 16 MB | persona seleccionada | `FAC_P18` |
+| `02_residentes_sec_2` | 123 181 | 23 MB | residente del hogar | `FAC_VIV` |
+| `03_sec_6` | 1 083 672 | 218 MB | persona × trámite | `FAC_P18` |
+| `04_sec_7` | 124 314 | 40 MB | trámite | `FAC_TRA` |
+| `05_sec_8` | 1 083 672 | 222 MB | trámite | `FAC_P18` |
+
+## 2. Diccionario: una fila por valor válido
+
+Las columnas no son `COLUMNA, DESCRIPCION, …` sino `NOMBRE_CAMPO, NEMONICO, TIPO, LONGITUD,
+RANGO_CLAVES`, y cada columna aparece **tantas veces como valores válidos tiene**. De ahí sale
+la clasificación (`interpretarRangos`):
+
+| `RANGO_CLAVES` | Clase | Tratamiento |
+|---|---|---|
+| `1`, `2`, `9` (códigos sueltos) | categoría | una variable por respuesta |
+| `01…10` + `99` | cantidad | `99` (todo nueves y fuera del rango) es no respuesta |
+| `00`, `97`, `98`, `99`, `01…96` | cantidad | 0, 97 y 98 amplían el rango; solo `99` es no respuesta |
+| `0100001.01, …, 3299999.05`, `Mínimo 6 caracteres`, `DDMMAAAA` | texto | se omite |
+
+## 3. De preguntas a variables, y de respuestas a columnas
+
+Cada **columna de pregunta** se ofrece como una tabla, porque los microdatos no traen conteos ya
+sumados. Dentro de ella, **la pregunta es una sola variable y sus respuestas son sus columnas**,
+igual que Hombres y Mujeres lo son de una variable de censo: «¿Experimentó algún acto de
+corrupción?» da una variable con las columnas Total, Sí y No, no una variable por respuesta.
+
+| Clase de pregunta | Variables | Columnas de la variable de respuestas |
+|---|---|---|
+| Categórica (`1`, `2`, `9`) | Respuestas · Número de registros | Total (todas las respuestas) y una por categoría |
+| Cantidad o calificación (`01…10`, `99`) | Suma · Promedio · Respuestas · Número de registros | Total, Con valor válido y una por código de no respuesta |
+| Cantidad sin códigos de no respuesta | Suma · Promedio · Casos con respuesta válida · Número de registros | — (no hay nada que desglosar) |
+
+Suma y promedio no se desglosan: no comparten unidad con un conteo de personas. En la ENCIG 2025
+esto da **351 tablas y 850 variables**; con una variable por respuesta eran 1 979.
+
+Cada columna lleva una **clave escribible en una fórmula**, derivada de su etiqueta
+(`si`, `no`, `mucha_confianza`), de modo que un indicador puede nombrarla:
+`A.si / A.total * 100` es el porcentaje que responde «Sí», lo mismo que
+`A.mujeres / A.total * 100` en un censo. Las claves que chocarían con un campo de la fila
+(`clave`, `unidad`, `categoria`) o con las clásicas se numeran para distinguirlas.
+
+Las cifras son **estimaciones de población**: cada registro pesa su factor de expansión
+(`FAC_P18` > `FAC_TRA` > `FAC_VIV`, el que publique la sección). «Número de registros» es el
+único dato sin ponderar. El total agregado de cada variable se calcula sobre todos los registros
+y viaja con la serie (`resumen`): un promedio no se obtiene sumando los promedios por entidad.
+
+Quedan fuera de las tablas, pero sirven para **desagregar** (en renglones, no en columnas), las
+columnas de control del diseño muestral y de contexto (`CVE_AREAM`, `EST`, `N_TRA`, `NT_TIPO`,
+`TT_TIPO`) y cualquier otra pregunta de la misma sección con pocas categorías; no se cruzan
+columnas de secciones distintas. Los identificadores y los factores (`ID_*`, `CVEGEO`,
+`CVE_ENT`, `NOM_*`, `UPM*`, `EST_DIS`, `FAC_*`, `FECHA_CAPT`, `NOMBRE`…) no son ni variables
+ni desagregaciones.
+
+## 4. Trampas detectadas
+
+- **Fin de línea CR solo** (estilo Mac clásico), no CRLF ni LF: el parser acepta los tres.
+- **Comas y saltos de línea dentro de campos entrecomillados** (dos filas de `04_sec_7` traen
+  respuestas de texto con un CR dentro). Separar por comas o por CR «a mano» descuadra esas
+  filas: se usa un parser RFC 4180 completo, también al leer por trozos.
+- **Catálogos contaminados**: `catalogos/p11_1_01.csv` trae 25 veces la misma lista de valores,
+  una por cada columna `P11_1_*` de la sección, y `fecha_capt.csv` mezcla descripciones de otras
+  columnas. Se lee hasta el primer código repetido: ahí termina el bloque de esa columna.
+- **Catálogos sin etiquetas por valor** en las columnas de cantidad: `p11_1a_01.csv` describe el
+  rango entero («Calificación»), no cada calificación.
+- **Claves disfrazadas de cantidad**: `P7_1` (`01...32`) y `P7_2` (`000...570`) son la entidad y
+  el municipio donde se hizo el trámite. Su catálogo las describe como «Clave de la Entidad»; por
+  eso no se ofrecen como cantidad (promediar claves no significa nada), solo para desagregar.
+- **Archivos de 200 MB**: no caben cómodos como un solo texto en el navegador. El CSV se
+  descomprime una vez y se recorre por trozos de 4 MB (`crearLectorCsv`), acumulando por grupo;
+  las variables que comparten archivo se calculan en **una sola pasada**. Medido en Node: 2,1 s y
+  430 MB de memoria para tres preguntas del archivo de 222 MB; 10 s para las 351 tablas enteras.
+- **Tamaño del paquete**: el límite por archivo descomprimido sube a 512 MB (en los censos ninguna
+  tabla pasaba de unos MB).
+
+## 5. Verificación
+
+Valores calculados por el portal y comparados con un cálculo independiente sobre los mismos CSV
+(las tres primeras, de la sección `01_sec_11`, pregunta `P11_1_01`, con el factor `FAC_P18`):
+
+| Caso | Esperado |
+|---|---|
+| Mucha confianza en universidades públicas (columna `mucha_confianza`), nacional | 12 612 895 |
+| Mucha confianza en universidades públicas, Aguascalientes | 213 392 |
+| Total de respuestas (población de 18 años y más representada) | 60 167 510 |
+| Número de registros (personas entrevistadas) | 40 136 |
+| `04_sec_7` `P7_12A`: calificación promedio del trámite, nacional / Aguascalientes | 8.2861 / 8.4909 |
+| `03_sec_6` `P6_1` «Sí» en Aguascalientes, por trámite 01 a 04 | 660 049 / 643 495 / 479 320 / 331 500 |

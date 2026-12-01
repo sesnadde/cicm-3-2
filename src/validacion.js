@@ -1,4 +1,7 @@
 // Validación estricta (lista blanca) de las series que un administrador envía para guardar.
+// El vocabulario de columnas sale del mismo módulo que usa el navegador para construirlas
+// (public/js/core/columnas.js): una clave que el portal sabe generar es una que aquí se acepta.
+import { componentesDe, MAX_CLAVE, MAX_COLUMNAS, RE_CLAVE, RESERVADAS } from '../public/js/core/columnas.js';
 
 export class ErrorValidacion extends Error {}
 
@@ -7,6 +10,7 @@ const NIVELES = ['Estatal', 'Federal', 'Mixto'];
 const CODIGOS = ['NA', 'NSS', 'ND', 'NP'];
 export const MAX_SERIES = 50;
 export const MAX_FILAS = 100_000;
+export { MAX_COLUMNAS as MAX_COMPONENTES } from '../public/js/core/columnas.js';
 
 const falla = (msg) => { throw new ErrorValidacion(msg); };
 
@@ -28,12 +32,32 @@ function celda(c, donde) {
   return { v, c: codigo, p: c.p === true };
 }
 
-/** Total agregado opcional {total, hombres, mujeres}. */
-function resumen(r, donde) {
+/**
+ * Columnas propias de una serie de encuesta: [{clave, etiqueta}] con las respuestas de la
+ * pregunta (Sí, No…). Sin desglose, la serie usa las columnas clásicas.
+ */
+function desglose(d, donde) {
+  if (d === null || d === undefined) return null;
+  if (!Array.isArray(d) || !d.length || d.length > MAX_COLUMNAS) {
+    falla(`El desglose de ${donde} no es válido (de 1 a ${MAX_COLUMNAS} columnas).`);
+  }
+  const vistas = new Set();
+  return d.map((x) => {
+    const clave = texto(x?.clave, `clave de columna (${donde})`, MAX_CLAVE);
+    if (!RE_CLAVE.test(clave) || RESERVADAS.has(clave) || vistas.has(clave)) {
+      falla(`Clave de columna no válida o repetida en ${donde}: «${clave}».`);
+    }
+    vistas.add(clave);
+    return { clave, etiqueta: texto(x?.etiqueta, `nombre de columna (${donde})`, 200) };
+  });
+}
+
+/** Total agregado opcional, con una celda por columna de la serie. */
+function resumen(r, donde, componentes) {
   if (r === null || r === undefined) return null;
   if (typeof r !== 'object' || Array.isArray(r)) falla(`Total agregado no válido en ${donde}.`);
   const lugar = `el total de ${donde}`;
-  return { total: celda(r.total, lugar), hombres: celda(r.hombres, lugar), mujeres: celda(r.mujeres, lugar) };
+  return Object.fromEntries(componentes.map((c) => [c, celda(r[c], lugar)]));
 }
 
 export function validarSeries(cuerpo) {
@@ -49,6 +73,8 @@ export function validarSeries(cuerpo) {
     if (total > MAX_FILAS) falla(`El envío excede ${MAX_FILAS} filas.`);
     const anio = s.anio ?? null;
     if (anio !== null && !(Number.isInteger(anio) && anio >= 1900 && anio <= 2100)) falla(`Año no válido en ${donde}.`);
+    const columnas = desglose(s.desglose, donde);
+    const componentes = componentesDe({ desglose: columnas });
     const limpia = {
       tipo: opcion(s.tipo, 'tipo', TIPOS),
       nombre: texto(s.nombre, 'nombre', 500),
@@ -58,7 +84,8 @@ export function validarSeries(cuerpo) {
       fuente: texto(s.fuente, 'fuente', 1000, { opcional: true }),
       formula: texto(s.formula, 'fórmula', 500, { opcional: true }),
       desagregacion: texto(s.desagregacion, 'desagregación', 300, { opcional: true }),
-      resumen: resumen(s.resumen, donde),
+      desglose: columnas,
+      resumen: resumen(s.resumen, donde, componentes),
       filas: s.filas.map((f, j) => {
         const lugar = `${donde}, fila ${j + 1}`;
         if (typeof f !== 'object' || f === null) falla(`Fila no válida en ${lugar}.`);
@@ -66,9 +93,7 @@ export function validarSeries(cuerpo) {
           clave: texto(String(f.clave ?? ''), `clave (${lugar})`, 100),
           unidad: texto(f.unidad, `unidad (${lugar})`, 500),
           categoria: texto(f.categoria, `categoría (${lugar})`, 500, { opcional: true }) ?? '',
-          total: celda(f.total, lugar),
-          hombres: celda(f.hombres, lugar),
-          mujeres: celda(f.mujeres, lugar),
+          ...Object.fromEntries(componentes.map((c) => [c, celda(f[c], lugar)])),
         };
       }),
     };

@@ -34,7 +34,12 @@ export async function cargarZip(archivo, progreso) {
   return { id: paqueteId, estructura: r.estructura };
 }
 
+/** Libera el ZIP de un paquete en el worker (deja de contar para el límite de memoria). */
+export async function descartarPaquete(paqueteId) {
+  await enviar({ tipo: 'descartar', paqueteId });
+}
+
 /** peticiones: [{ tabla, variables: [ids], desagregarPor }] */
-export async function calcular(paqueteId, peticiones) {
-  return (await enviar({ tipo: 'calcular', paqueteId, peticiones })).series;
+export async function calcular(paqueteId, peticiones, progreso) {
+  return (await enviar({ tipo: 'calcular', paqueteId, peticiones }, [], progreso)).series;
 }

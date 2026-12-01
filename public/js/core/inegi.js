@@ -1,12 +1,19 @@
 // Lectura de la estructura de un paquete de datos abiertos del INEGI (censos de gobierno).
 // Los patrones en que se basa están documentados en docs/analisis-inegi.md.
 import { parseCsv } from './csv.js';
+import { claveComponente, ETIQUETAS_BASE, MAX_COLUMNAS, SEXOS } from './columnas.js';
+import { resumirEtiquetas } from './texto.js';
 
 export class ErrorPaquete extends Error {}
 
 const RE_INDICE = /(^|\/)conjunto_de_datos\/0_indice_([a-z]+)(\d{4})\.csv$/i;
+
+/** ¿El ZIP es un paquete de censo con índice de tablas (y no microdatos de encuesta)? */
+export const tieneIndiceClasico = (rutas) => rutas.some((r) => RE_INDICE.test(r));
+
 const RE_SUFIJO = /_[a-z]+\d{4}\.csv$/i;
 const ROLES = { Total: 'total', Subtotal: 'total', Hombres: 'hombres', Mujeres: 'mujeres' };
+const RE_SIN_ESPECIFICAR = /^No (especificado|identificado)$/i;
 
 /** Convierte filas CSV (con encabezado) en objetos. */
 export function comoObjetos(filas) {
@@ -28,31 +35,189 @@ export function tituloCorto(contenido) {
   return (corte > 0 ? contenido.slice(0, corte) : contenido).replace(/\.\s*$/, '').trim();
 }
 
+/** Etiqueta de un grupo: se quita el "Total" final, porque "X - Total - Hombres" pertenece a X. */
+function claveGrupo(partes) {
+  const base = [...partes];
+  while (base.at(-1) === 'Total') base.pop();
+  return base.join(' - ');
+}
+
 /**
- * Agrupa las columnas sumables de una tabla en variables con total, hombres y mujeres,
- * a partir de la DESCRIPCION del diccionario ("X - Hombres", "X - Subtotal", "Total - Mujeres"…).
+ * Agrupa las columnas sumables de una tabla por lo que miden, a partir de la DESCRIPCION del
+ * diccionario ("X - Hombres", "X - Subtotal", "Total - Mujeres"…). Cada grupo guarda la columna
+ * de cada sexo; el resto de la etiqueta es lo que distingue a unos grupos de otros.
  */
-export function construirVariables(tabla, titulo, columnas) {
+function agrupar(columnas) {
   const grupos = new Map();
   for (const c of columnas.filter((x) => esSumable(x.codigo))) {
     const partes = c.descripcion.split(' - ').map((s) => s.trim());
     // En las marcas (0/1) "Mujeres" es una categoría (p. ej. "Grupo vulnerable - Mujeres"), no un sexo.
     const rolFinal = esMarca(c.codigo) ? undefined : ROLES[partes.at(-1)];
-    const base = rolFinal ? partes.slice(0, -1) : partes;
     const rol = rolFinal ?? 'total';
-    while (base.at(-1) === 'Total') base.pop(); // "X - Total - Hombres" pertenece a X
-    let clave = base.join(' - ');
+    let clave = claveGrupo(rolFinal ? partes.slice(0, -1) : partes);
     if (grupos.get(clave)?.columnas[rol]) clave = `${c.descripcion} (${c.columna})`; // colisión: variable propia
-    const g = grupos.get(clave) ?? { columnas: {}, marca: false };
+    const g = grupos.get(clave) ?? { clave, columnas: {}, marca: false, orden: grupos.size, hijos: [], padre: null };
     g.columnas[rol] = c.columna;
     g.marca ||= esMarca(c.codigo);
     grupos.set(clave, g);
   }
-  const variables = [...grupos].map(([base, g]) => {
-    const etiqueta = (base || 'Total') + (g.marca ? ' (registros marcados)' : '');
-    const primera = g.columnas.total ?? g.columnas.hombres ?? g.columnas.mujeres;
-    return { id: `${tabla}:${primera}`, tabla, etiqueta, nombre: `${titulo} – ${etiqueta}`, medida: 'suma', columnas: g.columnas };
-  });
+  // "X - No especificado" es el tercer sexo de X (saisexnt), no otra categoría, cuando no trae
+  // columnas propias y X sí distingue hombres y mujeres.
+  for (const [clave, g] of [...grupos]) {
+    const partes = clave.split(' - ');
+    if (partes.length < 2 || !RE_SIN_ESPECIFICAR.test(partes.at(-1))) continue;
+    if (g.marca || !g.columnas.total || Object.keys(g.columnas).length > 1) continue;
+    const padre = grupos.get(claveGrupo(partes.slice(0, -1)));
+    if (!padre || padre.marca || padre.columnas.no_especificado) continue;
+    if (!padre.columnas.hombres && !padre.columnas.mujeres) continue;
+    padre.columnas.no_especificado = g.columnas.total;
+    grupos.delete(clave);
+  }
+  return grupos;
+}
+
+/**
+ * Cuelga cada grupo del grupo más específico cuya etiqueta lo prefija ("Auditorías aplicadas"
+ * es el padre de "Auditorías aplicadas - Desempeño"). Las categorías de una tabla con total
+ * ("Total || Amonestación pública || …") no llevan prefijo: cuelgan de ese total.
+ */
+function emparentar(grupos) {
+  const nodos = [...grupos.values()];
+  const raiz = grupos.get('') ?? null;
+  for (const n of nodos) {
+    if (!n.clave) continue;
+    const partes = n.clave.split(' - ');
+    for (let k = partes.length - 1; k >= 1 && !n.padre; k--) n.padre = grupos.get(partes.slice(0, k).join(' - ')) ?? null;
+  }
+  if (raiz) for (const n of nodos) if (n !== raiz && !n.padre && n.marca === raiz.marca) n.padre = raiz;
+  for (const n of nodos) n.padre?.hijos.push(n);
+  return nodos;
+}
+
+/**
+ * Rubros sin un total que los encabece: las opciones de una misma pregunta, reconocibles por un
+ * primer segmento común ("Grupo vulnerable - Mujeres", "Grupo vulnerable - Juventudes"…) o, si no
+ * lo hay, porque todas son marcas de la tabla (una casilla por opción). Devuelve los grupos
+ * inventados que las reúnen.
+ */
+function familiasSinTotal(nodos) {
+  const sueltos = () => nodos.filter((n) => !n.padre && !n.hijos.length);
+  const familias = [];
+  const crear = (clave, hijos, etiquetaPropia = null) => {
+    const f = { clave, etiquetaPropia, columnas: {}, marca: hijos.every((h) => h.marca), orden: hijos[0].orden, hijos, padre: null };
+    for (const h of hijos) h.padre = f;
+    familias.push(f);
+  };
+
+  const porPrefijo = new Map();
+  for (const n of sueltos()) {
+    const i = n.clave.indexOf(' - ');
+    if (i < 0) continue;
+    const prefijo = n.clave.slice(0, i);
+    if (!porPrefijo.has(prefijo)) porPrefijo.set(prefijo, []);
+    porPrefijo.get(prefijo).push(n);
+  }
+  for (const [prefijo, hijos] of porPrefijo) if (hijos.length >= 2) crear(prefijo, hijos);
+
+  const marcas = sueltos().filter((n) => n.marca);
+  if (marcas.length >= 2) crear('', marcas, 'Rubros marcados');
+  return familias;
+}
+
+/** Primer segmento que comparten todas las columnas ("Medio de presentación - Presencial"…). */
+function segmentoComun(etiquetas) {
+  const primero = etiquetas[0]?.split(' - ')[0];
+  const comun = primero && etiquetas.length > 1 && etiquetas.every((e) => e.startsWith(`${primero} - `));
+  return comun ? primero : '';
+}
+
+/** Una variable sin categorías: sus columnas son las clásicas (total, hombres, mujeres…). */
+function variableSimple(nodo, tabla, titulo, sufijo = '') {
+  const etiqueta = (nodo.clave || 'Total') + (nodo.marca ? ' (registros marcados)' : '') + sufijo;
+  const primera = nodo.columnas.total ?? SEXOS.map((s) => nodo.columnas[s]).find(Boolean);
+  return { id: `${tabla}:${primera}`, tabla, etiqueta, nombre: `${titulo} – ${etiqueta}`, medida: 'suma', columnas: nodo.columnas };
+}
+
+/**
+ * Una variable por cada sexo que la tabla distingue, con las categorías en columnas: en vez de
+ * ocho variables "Amonestación pública", "Amonestación privada"… queda una con esas columnas.
+ * La columna "total" es la del propio grupo; si no la trae (rubros sin total), se suman las suyas.
+ */
+function variablesDeFamilia(nodo, tabla, titulo) {
+  const hijos = [...nodo.hijos].sort((a, b) => a.orden - b.orden);
+  const prefijo = nodo.clave ? `${nodo.clave} - ` : '';
+  let etiquetas = hijos.map((h) => (h.clave.startsWith(prefijo) ? h.clave.slice(prefijo.length) : h.clave).replace(/^Total - /, ''));
+  const comun = segmentoComun(etiquetas);
+  if (comun) etiquetas = etiquetas.map((e) => e.slice(comun.length + 3));
+  const usadas = new Set();
+  const desglose = etiquetas.map((e, i) => ({ clave: claveComponente(e, usadas), etiqueta: e || `Columna ${i + 1}` }));
+
+  const propio = [nodo.etiquetaPropia ?? nodo.clave, comun].filter(Boolean).join(' – ');
+  const etiquetaBase = (propio || 'Total') + (nodo.marca ? ' (registros marcados)' : '');
+  // Los sexos que el grupo distingue; una familia inventada (rubros sin total) solo tiene el total.
+  const roles = ['total', ...SEXOS].filter((r) => nodo.columnas[r]);
+  const variables = [];
+  const gastadas = new Set();
+
+  for (const rol of roles.length ? roles : ['total']) {
+    const deHijos = hijos.map((h) => h.columnas[rol] ?? null);
+    // Si la fuente no publica el total del rubro, la columna Total queda vacía ("—"): sumar las
+    // categorías o los sexos inventaría un dato que el INEGI no da.
+    const propia = nodo.columnas[rol] ?? null;
+    // Sin al menos dos columnas (o una y su total) no hay nada que desglosar: queda suelta.
+    const cuantas = deHijos.filter(Boolean).length;
+    if (cuantas === 0 || (cuantas === 1 && !propia)) continue;
+    const columnas = propia ? { total: propia } : {};
+    const columnasDe = [];
+    hijos.forEach((h, i) => {
+      if (!deHijos[i]) return;
+      columnas[desglose[i].clave] = deHijos[i];
+      columnasDe.push(desglose[i]);
+      gastadas.add(deHijos[i]);
+    });
+    if (propia) gastadas.add(propia);
+    // El total de la tabla no se nombra: su desglose por sexo es "… – Hombres", no "… – Total – Hombres".
+    const etiqueta = rol === 'total' ? etiquetaBase
+      : propio ? `${etiquetaBase} – ${ETIQUETAS_BASE[rol]}` : ETIQUETAS_BASE[rol];
+    const id = propia ?? `#${rol}-${deHijos.find(Boolean)}`;
+    variables.push({
+      id: `${tabla}:${id}`,
+      tabla,
+      etiqueta: `${etiqueta} (columnas: ${resumirEtiquetas(columnasDe.map((d) => d.etiqueta), 120)})`,
+      nombre: `${titulo} – ${etiqueta}`,
+      medida: 'suma',
+      columnas,
+      desglose: columnasDe,
+    });
+  }
+
+  // Lo que no cupo en ninguna columna sigue siendo una variable propia: en las tablas de tres
+  // dimensiones (grupo jerárquico × plaza × sexo) el sexo cuelga de la categoría, no del total.
+  for (const n of [nodo, ...hijos]) {
+    const resto = Object.fromEntries(Object.entries(n.columnas).filter(([, c]) => !gastadas.has(c)));
+    if (!Object.keys(resto).length) continue;
+    const sufijo = n === nodo && variables.length ? ` – ${Object.keys(resto).map((r) => ETIQUETAS_BASE[r]).join(' y ')}` : '';
+    variables.push(variableSimple({ ...n, columnas: resto }, tabla, titulo, sufijo));
+  }
+  return variables;
+}
+
+/**
+ * Variables de una tabla de censo. Las columnas sumables que son categorías de una misma cosa
+ * (tipo de sanción, rango de edad, grupo atendido…) se reconocen por su etiqueta y pasan a ser
+ * columnas de una sola variable, igual que las respuestas de una pregunta de encuesta.
+ */
+export function construirVariables(tabla, titulo, columnas) {
+  const nodos = emparentar(agrupar(columnas));
+  nodos.push(...familiasSinTotal(nodos));
+  // Una variable no puede tener cientos de columnas: si se pasa, sus categorías vuelven a ser
+  // variables sueltas.
+  for (const n of nodos) if (n.hijos.length > MAX_COLUMNAS) for (const h of n.hijos.splice(0)) h.padre = null;
+
+  const variables = nodos
+    .filter((n) => n.hijos.length || (!n.padre && (n.columnas.total || SEXOS.some((s) => n.columnas[s]))))
+    .sort((a, b) => a.orden - b.orden)
+    .flatMap((n) => (n.hijos.length ? variablesDeFamilia(n, tabla, titulo) : variableSimple(n, tabla, titulo)));
   variables.push({ id: `${tabla}:#registros`, tabla, etiqueta: 'Número de registros', nombre: `${titulo} – Número de registros`, medida: 'registros', columnas: {} });
   return variables;
 }
@@ -75,9 +240,10 @@ export const normalizarClave = (v) => {
   return /^\d+$/.test(s) ? String(Number(s)) : s;
 };
 
-function leerMetadatos(texto) {
+/** Campos Identifier y Title del archivo de metadatos que acompaña a cualquier paquete del INEGI. */
+export function leerMetadatos(texto) {
   const campo = (nombre) => texto?.match(new RegExp(`^${nombre}:\\s*(.+)$`, 'mi'))?.[1].trim() ?? null;
-  return { identificador: campo('Identifier'), titulo: campo('Title') };
+  return { identificador: campo('Identifier'), titulo: campo('Title')?.replace(/\.\s*$/, '') };
 }
 
 function describirTabla({ clave, contenido, rutaDatos, columnas, catalogos }) {
@@ -112,7 +278,7 @@ function describirTabla({ clave, contenido, rutaDatos, columnas, catalogos }) {
 export function leerEstructura(rutas, leerVarias) {
   const indice = rutas.find((r) => RE_INDICE.test(r));
   if (!indice) {
-    throw new ErrorPaquete('El ZIP no tiene la estructura de datos abiertos del INEGI (falta conjunto_de_datos/0_indice_*.csv).');
+    throw new ErrorPaquete('El ZIP no tiene la estructura de datos abiertos del INEGI: ni índice de tablas de un censo (conjunto_de_datos/0_indice_*.csv) ni carpetas de microdatos de una encuesta (<sección>/conjunto_de_datos/ con su diccionario_de_datos).');
   }
   const m = indice.match(RE_INDICE);
   const raiz = indice.slice(0, m.index + m[1].length);
@@ -166,6 +332,7 @@ export function leerEstructura(rutas, leerVarias) {
   const meta = leerMetadatos(rutaMeta && base[rutaMeta]);
   return {
     censo: censo.toUpperCase(),
+    unidadDeAnalisis: 'Tabla',
     anio,
     titulo: meta.titulo ?? `${censo.toUpperCase()} ${anio}`,
     identificador: meta.identificador,

@@ -2,6 +2,7 @@
 // oscuro, clases por quintiles y gris para "sin dato". Todo el estilo va como atributos SVG
 // para que la descarga (SVG/PNG) se vea igual que en pantalla.
 import { ENTIDADES } from './core/entidades.js';
+import { recortar } from './core/texto.js';
 import { mostrarTooltip, ocultarTooltip, numero } from './ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -52,7 +53,7 @@ export async function dibujarMapa(contenedor, { titulo, subtitulo, fuente, valor
     'font-family': FUENTE, role: 'img', 'aria-label': `Mapa de ${titulo}`,
   });
   svg.append(nodo('rect', { width: geo.ancho, height: alto, fill: '#ffffff' }));
-  svg.append(nodo('text', { x: 16, y: 30, 'font-size': 22, fill: TINTA }, titulo.length > 95 ? `${titulo.slice(0, 94)}…` : titulo));
+  svg.append(nodo('text', { x: 16, y: 30, 'font-size': 22, fill: TINTA }, recortar(titulo, 95)));
   svg.append(nodo('text', { x: 16, y: 56, 'font-size': 15, fill: TENUE }, subtitulo));
 
   const numeros = [...valores.values()].filter((c) => c?.v != null).map((c) => c.v);

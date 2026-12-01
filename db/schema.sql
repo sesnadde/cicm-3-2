@@ -16,7 +16,11 @@ create table if not exists public.series (
   desagregacion   text,
   filas           jsonb not null check (jsonb_typeof(filas) = 'array'),
   n_filas         integer not null,
-  -- Total agregado {total, hombres, mujeres}. Solo los indicadores lo guardan: el de una
+  -- Columnas propias de la serie [{clave, etiqueta}]: las respuestas de una pregunta de
+  -- encuesta (Sí, No…). Nulo en los censos y en la captura manual, que usan las clásicas
+  -- (total, hombres, mujeres).
+  desglose        jsonb,
+  -- Total agregado, con una celda por columna. Solo los indicadores lo guardan: el de una
   -- variable es la suma de sus filas, pero el de un indicador no (no se suman porcentajes).
   resumen         jsonb,
   guardado_por    uuid references auth.users (id) on delete set null,
@@ -27,6 +31,7 @@ create table if not exists public.series (
 
 -- Para bases creadas con una versión anterior de este esquema
 alter table public.series add column if not exists resumen jsonb;
+alter table public.series add column if not exists desglose jsonb;
 
 create index if not exists series_actualizado_idx on public.series (actualizado_en desc);
 
