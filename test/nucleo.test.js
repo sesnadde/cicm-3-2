@@ -7,6 +7,7 @@ import { ErrorPaquete, construirVariables, tituloCorto } from '../public/js/core
 import { Paquete } from '../public/js/core/paquete.js';
 import { claveEntidad } from '../public/js/core/entidades.js';
 import { interpretarManual } from '../public/js/core/manual.js';
+import { calcularIndicador } from '../public/js/core/indicadores.js';
 import { celda, paqueteEstatal, paqueteFederal } from './fixtures.js';
 
 test('parseCsv: comillas, comillas escapadas, CRLF, BOM y líneas vacías', () => {
@@ -25,7 +26,7 @@ test('estructura CNGE: metadatos, tablas, nivel, periodo y advertencia por tabla
   assert.equal(e.censo, 'CNGE');
   assert.equal(e.anio, 2025);
   assert.equal(e.titulo, 'Censo Nacional de Gobiernos Estatales 2025');
-  assert.deepEqual(e.tablas.map((t) => t.clave), ['m1s1p9', 'm1s2p1']);
+  assert.deepEqual(e.tablas.map((t) => t.clave), ['m1s1p9', 'm1s2p1', 'm1s5p5cp2']);
   assert.equal(e.advertencias.length, 1);
   const t = e.tablas[0];
   assert.equal(t.nivel, 'Estatal');
@@ -94,6 +95,72 @@ test('desagrega por categoría de catálogo y suma marcas', () => {
   assert.throws(() => p.calcular('m1s2p1', ['m1s2p1:esturett'], 'no_existe'), /no se puede desagregar/);
 });
 
+test('desagrega en columnas: el sexo deja de abrir filas y pasa a las columnas clásicas', () => {
+  const p = new Paquete(paqueteEstatal(), unzipSync);
+  const [filas] = p.calcular('m1s5p5cp2', ['m1s5p5cp2:ingbrut'], 'sexo');
+  assert.deepEqual(filas.filas.map((f) => [f.unidad, f.categoria]), [
+    ['Aguascalientes', 'Hombre'], ['Aguascalientes', 'Mujer'],
+    ['Baja California', 'Hombre'], ['Baja California', 'Mujer'],
+    ['Ciudad de México', 'Hombre'],
+  ]);
+
+  const [cols] = p.calcular('m1s5p5cp2', ['m1s5p5cp2:ingbrut'], 'sexo', 'columnas');
+  // Hombre y Mujer son los sexos clásicos: la serie queda como las que el censo ya desglosa por
+  // sexo (sin desglose propio), así que el mapa, los rótulos y A.mujeres funcionan igual.
+  assert.equal(cols.desglose, null);
+  assert.deepEqual(cols.filas.map((f) => [f.clave, f.unidad, f.categoria]), [
+    ['01', 'Aguascalientes', ''], ['02', 'Baja California', ''], ['09', 'Ciudad de México', ''],
+  ]);
+  assert.deepEqual(cols.filas[0].hombres, celda(1218883));
+  assert.deepEqual(cols.filas[0].mujeres, celda(632817));
+  assert.deepEqual(cols.filas[0].total, celda(1851700)); // todos los registros de la entidad
+  assert.equal(cols.filas[0].no_especificado, null); // la fuente no trae ese sexo
+  // El total se calcula sobre los registros, no sumando columnas: NSS sigue marcando parcial.
+  assert.deepEqual(cols.filas[1].hombres, celda(null, 'NSS'));
+  assert.deepEqual(cols.filas[1].total, celda(500, null, true));
+  // Una entidad sin registros de un sexo deja esa columna vacía, no en cero.
+  assert.equal(cols.filas[2].mujeres, null);
+});
+
+test('desagrega en columnas: con columnas propias se cruzan categoría y columna', () => {
+  const p = new Paquete(paqueteEstatal(), unzipSync);
+  const [hombres] = p.calcular('m1s1p9', ['m1s1p9:reg1'], 'nombre1', 'columnas');
+  assert.deepEqual(hombres.desglose.map((d) => d.etiqueta), [
+    'DESPACHO – Total', 'DESPACHO – Confianza', 'DESPACHO – Ocupadas',
+    'SECRETARIA – Total', 'SECRETARIA – Confianza', 'SECRETARIA – Ocupadas',
+    'SECRETARIA DE FINANZAS, ADMINISTRACION – Total',
+    'SECRETARIA DE FINANZAS, ADMINISTRACION – Confianza',
+    'SECRETARIA DE FINANZAS, ADMINISTRACION – Ocupadas',
+  ]);
+  const ags = hombres.filas.find((f) => f.clave === '01');
+  assert.deepEqual(ags.despacho_total, celda(66));
+  assert.deepEqual(ags.secretaria_de_fina_total, celda(10));
+  assert.deepEqual(ags.total, celda(76)); // las dos instituciones de Aguascalientes
+  assert.equal(ags.secretaria_total, null); // esa institución no está en Aguascalientes
+
+  // Número de registros: la columna de cada categoría cuenta sus filas y «total» todas.
+  const [registros] = p.calcular('m1s1p9', ['m1s1p9:#registros'], 'nombre1', 'columnas');
+  assert.deepEqual(registros.filas.find((f) => f.clave === '01').total, celda(2));
+  assert.deepEqual(registros.filas.find((f) => f.clave === '01').despacho, celda(1));
+});
+
+test('desagregar en columnas exige una dimensión y respeta el tope de columnas', () => {
+  const p = new Paquete(paqueteEstatal(), unzipSync);
+  assert.throws(() => p.calcular('m1s2p1', ['m1s2p1:esturett'], null, 'columnas'), /elegir por qué columna/);
+  assert.throws(() => p.calcular('m1s2p1', ['m1s2p1:esturett'], 'tramitse_r', 'filas y columnas'), /Desagregación desconocida/);
+});
+
+test('un indicador compara las columnas de sexo que creó la desagregación', () => {
+  const p = new Paquete(paqueteEstatal(), unzipSync);
+  const [cols] = p.calcular('m1s5p5cp2', ['m1s5p5cp2:ingbrut'], 'sexo', 'columnas');
+  const brecha = calcularIndicador('A.mujeres / A.hombres * 100', { A: cols });
+  assert.deepEqual(brecha.map((f) => [f.unidad, f.total?.v ?? null]), [
+    ['Aguascalientes', (632817 / 1218883) * 100],
+    ['Baja California', null], // hombres = NSS
+    ['Ciudad de México', null], // la fuente no trae mujeres
+  ]);
+});
+
 test('CNGF: unidad por institución (catálogo) o total federal', () => {
   const p = new Paquete(paqueteFederal(), unzipSync);
   const [t3, t20] = p.estructura.tablas;
@@ -121,7 +188,7 @@ test('acepta ZIP con rutas separadas por backslash (CNGF 2023 y 2024)', () => {
   const p = new Paquete(paqueteEstatal({ separador: '\\' }), unzipSync);
   // Mismo resultado que con "/": solo advierte de la tabla que el propio índice deja sin archivos.
   assert.deepEqual(p.estructura.advertencias, new Paquete(paqueteEstatal(), unzipSync).estructura.advertencias);
-  assert.equal(p.estructura.tablas.length, 2);
+  assert.equal(p.estructura.tablas.length, 3);
   const [s] = p.calcular('m1s1p9', ['m1s1p9:regtt']);
   assert.equal(s.filas.find((f) => f.clave === '01').total.v, 138);
 });

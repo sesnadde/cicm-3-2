@@ -168,6 +168,34 @@ test('desagrega por otra pregunta de la misma sección', () => {
   assert.throws(() => p.calcular(tabla.clave, [tabla.variables[0].id], 'SEXO'), /no se puede desagregar/);
 });
 
+test('desagrega en columnas: el sexo pasa a las columnas clásicas y el promedio sigue siendo exacto', () => {
+  const p = abrir();
+  const edad = p.estructura.tablas[3];
+  const se = porEtiqueta(edad, p.calcular(edad.clave, edad.variables.map((v) => v.id), 'SEXO', 'columnas'));
+  const promedio = se['Promedio'];
+  assert.equal(promedio.desglose, null); // Hombre y Mujer son las columnas clásicas de sexo
+  // Una fila por entidad: el promedio de cada sexo y el de la entidad entera, que NO es el
+  // promedio de los promedios (se vuelve a pesar con el factor de expansión).
+  assert.deepEqual(promedio.filas.map((f) => [f.clave, valores(f)]), [
+    ['01', { total: 36.6667, hombres: 30, mujeres: 40 }],
+    ['09', { total: 'NA', mujeres: 'NA' }], // la edad 99 es "no especificado"; no hay hombres
+  ]);
+  assert.equal(promedio.filas[1].hombres, null);
+  // El total agregado se pivota igual, sobre todos los registros.
+  assert.deepEqual(valores(promedio.resumen), { total: 36.6667, hombres: 30, mujeres: 40 });
+  // Y así un indicador puede comparar los sexos de la misma entidad.
+  assert.deepEqual(calcularIndicador('A.mujeres - A.hombres', { A: promedio })[0].total, celda(10));
+
+  // Una pregunta con respuestas propias cruza sus columnas con las de la desagregación.
+  const [tabla] = p.estructura.tablas;
+  const [cruce] = p.calcular(tabla.clave, [tabla.variables[0].id], 'CVE_AREAM', 'columnas');
+  assert.deepEqual(cruce.desglose.map((d) => d.etiqueta).slice(0, 4), [
+    'Resto de ciudades – Total', 'Resto de ciudades – Sí', 'Resto de ciudades – No', 'Resto de ciudades – No sabe',
+  ]);
+  const ags = cruce.filas.find((f) => f.clave === '01');
+  assert.deepEqual([ags.total, ags.aguascalientes_si, ags.resto_de_ciudades_no_sabe], [celda(350), celda(100), celda(50)]);
+});
+
 test('las peticiones del mismo archivo se resuelven en una sola pasada', () => {
   const p = abrir();
   const [p1, p2] = p.estructura.tablas;

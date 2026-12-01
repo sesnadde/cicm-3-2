@@ -13,6 +13,7 @@ const TENUE = '#5c5f64';
 const FUENTE = 'Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif';
 const MARGEN_SUP = 78;
 const MARGEN_INF = 40;
+const MARGEN_SIN_TITULO = 12; // solo el aire sobre el mapa cuando se descarga sin encabezado
 
 let geometria;
 const cargarGeometria = async () => (geometria ??= await (await fetch('data/mexico-estados.json')).json());
@@ -44,21 +45,28 @@ const colorDeClase = (i, n) => (n === 1 ? RAMPA[3] : RAMPA[Math.round((i * (RAMP
 /**
  * Dibuja el mapa en el contenedor y devuelve el elemento <svg>.
  * @param valores Map(cve_ent → celda {v, c})
+ * @param conTitulo  false deja el mapa sin su encabezado (título y subtítulo) y sin la banda
+ *   que ocupaban, para pegarlo en un documento o una lámina que ya lleva su propio título.
+ *   La línea de la fuente se conserva siempre: es la cita del dato.
  */
-export async function dibujarMapa(contenedor, { titulo, subtitulo, fuente, valores }) {
+export async function dibujarMapa(contenedor, { titulo, subtitulo, fuente, valores, conTitulo = true }) {
   const geo = await cargarGeometria();
-  const alto = geo.alto + MARGEN_SUP + MARGEN_INF;
+  // Sin encabezado el mapa no deja una banda blanca arriba: el lienzo se recorta con él.
+  const margenSup = conTitulo ? MARGEN_SUP : MARGEN_SIN_TITULO;
+  const alto = geo.alto + margenSup + MARGEN_INF;
   const svg = nodo('svg', {
     xmlns: NS, viewBox: `0 0 ${geo.ancho} ${alto}`, width: geo.ancho, height: alto,
     'font-family': FUENTE, role: 'img', 'aria-label': `Mapa de ${titulo}`,
   });
   svg.append(nodo('rect', { width: geo.ancho, height: alto, fill: '#ffffff' }));
-  svg.append(nodo('text', { x: 16, y: 30, 'font-size': 22, fill: TINTA }, recortar(titulo, 95)));
-  svg.append(nodo('text', { x: 16, y: 56, 'font-size': 15, fill: TENUE }, subtitulo));
+  if (conTitulo) {
+    svg.append(nodo('text', { x: 16, y: 30, 'font-size': 22, fill: TINTA }, recortar(titulo, 95)));
+    svg.append(nodo('text', { x: 16, y: 56, 'font-size': 15, fill: TENUE }, subtitulo));
+  }
 
   const numeros = [...valores.values()].filter((c) => c?.v != null).map((c) => c.v);
   const { clase, rangos } = numeros.length ? clasificar(numeros) : { clase: () => 0, rangos: [] };
-  const mapa = nodo('g', { transform: `translate(0 ${MARGEN_SUP})` });
+  const mapa = nodo('g', { transform: `translate(0 ${margenSup})` });
   for (const [clave, d] of Object.entries(geo.estados)) {
     const celda = valores.get(clave);
     const texto = celda?.v != null ? numero(celda.v) + (celda.p ? ' (suma parcial)' : '') : (celda?.c ?? 'Sin dato');
@@ -75,7 +83,7 @@ export async function dibujarMapa(contenedor, { titulo, subtitulo, fuente, valor
   svg.append(mapa);
 
   // Leyenda en el océano Pacífico (esquina inferior izquierda), donde no hay territorio.
-  const leyenda = nodo('g', { transform: `translate(24 ${MARGEN_SUP + geo.alto - 30 - (rangos.length + 1) * 26})` });
+  const leyenda = nodo('g', { transform: `translate(24 ${margenSup + geo.alto - 30 - (rangos.length + 1) * 26})` });
   const filas = [...rangos.map(([a, b], i) => [colorDeClase(i, rangos.length), a === b ? numero(a) : `${numero(a)} – ${numero(b)}`]), [SIN_DATO, 'Sin dato']];
   filas.forEach(([color, etiqueta], i) => {
     leyenda.append(nodo('rect', { x: 0, y: i * 26, width: 22, height: 18, rx: 3, fill: color }));

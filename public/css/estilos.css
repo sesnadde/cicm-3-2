@@ -67,6 +67,23 @@ code { background: #f1f2f4; padding: 1px 6px; border-radius: 6px; font-family: v
 .logo { height: 36px; width: auto; }
 .marca-texto { font-size: 0.95rem; font-weight: 600; letter-spacing: 0.01em; border-left: 1px solid rgb(255 255 255 / 0.35); padding-left: 14px; }
 .nav { display: flex; align-items: center; gap: 8px; }
+/* Navegación entre espacios: la sección actual se marca con fondo sólido, no solo con color,
+   para que se distinga también sin ver el matiz (y se anuncia con aria-current). */
+.nav-secciones { display: flex; align-items: center; gap: 4px; margin-right: 8px; padding-right: 12px; border-right: 1px solid rgb(255 255 255 / 0.25); }
+.nav-seccion {
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  background: transparent; color: rgb(255 255 255 / 0.82); border: 1px solid transparent; border-radius: 99px;
+  padding: 7px 14px; font: inherit; font-size: 0.9rem; font-weight: 500; cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.nav-seccion:hover { background: rgb(255 255 255 / 0.12); color: #fff; }
+.nav-seccion[aria-current="page"] { background: #fff; color: var(--vino); font-weight: 600; }
+.nav-seccion:focus-visible { outline-color: #fff; }
+.nav-cuenta {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px;
+  background: rgb(255 255 255 / 0.22); border-radius: 99px; font-size: 0.76rem; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.nav-seccion[aria-current="page"] .nav-cuenta { background: var(--tinte); color: var(--vino); }
 .nav-boton {
   display: inline-flex; align-items: center; gap: 8px;
   background: transparent; color: #fff; border: 1px solid transparent; border-radius: 99px;
@@ -176,9 +193,44 @@ button { font: inherit; }
 .boton-icono.eliminar:hover { background: #fbe4ea; color: var(--carmesi); }
 
 /* Barra de herramientas y tabla de trabajo */
-.titulo-trabajo { font-family: var(--fuente-titulos); font-weight: 650; font-size: 1.6rem; letter-spacing: -0.02em; margin: 0 0 18px; }
-.barra { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; margin-bottom: 14px; }
-.barra-grupo { display: flex; flex-wrap: wrap; gap: 8px; }
+.titulo-trabajo { font-family: var(--fuente-titulos); font-weight: 650; font-size: 1.6rem; letter-spacing: -0.02em; margin: 0; }
+/* El globo de ayuda de la pantalla cuelga del «?» del título (app.js lo coloca). */
+.trabajo-cabecera { position: relative; display: flex; align-items: center; gap: 10px; margin: 0 0 18px; }
+.trabajo-cabecera .globo-boton { width: 22px; height: 22px; font-size: 0.8rem; vertical-align: 0; }
+/* Doble clase: .globo (más abajo en la hoja) fija left/right para los globos de los pasos. */
+.globo.globo-trabajo { left: 0; right: auto; width: min(520px, calc(100vw - 32px)); }
+.barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; margin-bottom: 14px; }
+.barra-grupo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Las acciones que dependen de la selección se separan con su rótulo: así se ve de qué dependen
+   antes de pulsarlas, y apagadas siguen siendo visibles (no desaparecen de la pantalla). */
+.barra-seleccion { padding-left: 14px; border-left: 1px solid var(--linea); }
+.barra-rotulo { color: var(--tenue); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+.boton-gris[aria-disabled="true"], .boton-primario[aria-disabled="true"] { opacity: 0.5; box-shadow: none; }
+.boton-gris[aria-disabled="true"]:hover { background: var(--superficie); border-color: var(--borde); }
+.boton-primario[aria-disabled="true"]:hover { background: var(--carmesi); }
+.boton-gris[aria-disabled="true"]:active, .boton-primario[aria-disabled="true"]:active { transform: none; }
+
+/* Menú «Agregar datos»: una sola entrada para las tres formas de traer datos. Comparte la base
+   de .menu (el del perfil) y solo cambia lo suyo: cuelga por la izquierda y sus opciones llevan
+   icono y una línea que explica cada una. */
+.menu-contenedor { position: relative; display: inline-flex; }
+.menu-boton .ico-punta { width: 15px; height: 15px; margin-left: -2px; transition: transform 0.15s; }
+.menu-boton[aria-expanded="true"] { border-color: var(--borde-hover); background: var(--superficie-2); }
+.menu-boton[aria-expanded="true"] .ico-punta { transform: rotate(180deg); }
+.menu-datos {
+  left: 0; right: auto; top: calc(100% + 6px); z-index: 45;
+  width: max-content; max-width: min(380px, calc(100vw - 32px));
+  border: 1px solid var(--linea); border-radius: 12px; box-shadow: var(--sombra-md);
+}
+.menu-datos .menu-opcion {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; text-align: left;
+  border-radius: 9px; font-size: 0.9rem; font-weight: 500; line-height: 1.3;
+}
+.menu-datos .menu-opcion:hover, .menu-datos .menu-opcion:focus-visible { background: var(--superficie-2); color: var(--tinta); outline: none; }
+.menu-datos .menu-opcion:focus-visible { box-shadow: inset 0 0 0 2px var(--carmesi); }
+.menu-datos .menu-opcion .ico { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 1px; color: var(--tenue); }
+.menu-datos .menu-opcion:hover .ico, .menu-datos .menu-opcion:focus-visible .ico { color: var(--carmesi); }
+.menu-datos .menu-opcion small { display: block; margin-top: 2px; color: var(--tenue); font-size: 0.8rem; font-weight: 400; line-height: 1.35; }
 .ayuda-seleccion { min-height: 1.5em; margin: 0 0 12px; color: var(--tenue); font-size: 0.86rem; }
 .tabla-contenedor {
   overflow: auto; background: var(--superficie); border: 1px solid var(--linea); border-radius: 14px; box-shadow: var(--sombra-sm);
@@ -261,7 +313,11 @@ abbr { text-decoration: none; font-weight: 600; color: var(--tinta); }
 .pie-grupo { display: flex; gap: 8px; flex-wrap: wrap; }
 .etiqueta { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-size: 0.875rem; font-weight: 500; }
 .etiqueta > code { align-self: flex-start; }
-.fila-campos { display: flex; flex-wrap: wrap; gap: 0 14px; }
+/* `relative` para que el globo de ayuda de un campo cuelgue de la fila (app.js lo coloca). */
+.fila-campos { position: relative; display: flex; flex-wrap: wrap; gap: 0 14px; }
+/* El «?» de un campo se alinea con su control (la etiqueta deja 12px abajo), no con su rótulo. */
+.globo-boton-campo { align-self: flex-end; margin: 0 0 22px -7px; }
+.globo.globo-encabezado { left: 0; right: 0; }
 .crece { flex: 1 1 260px; }
 .campo {
   font: inherit; font-size: 0.92rem; font-weight: 400; min-height: 40px; padding: 8px 12px;
@@ -316,10 +372,6 @@ input[type="search"].campo { padding-left: 38px; background: var(--superficie) u
 .termino:hover { color: var(--carmesi); border-bottom-color: var(--carmesi); }
 
 /* Ejemplos de indicadores (pantalla de inicio) */
-.entrada-corta { font-size: 0.92rem; margin: 0 0 12px; max-width: 560px; }
-.ejemplos-indicador { margin: 0 0 10px; padding-left: 20px; font-size: 0.9rem; max-width: 560px; }
-.ejemplos-indicador li { margin-bottom: 7px; }
-.mas-ejemplos { max-width: 560px; }
 
 /* Plantillas de fórmula en el diálogo de indicador */
 .plantillas-titulo { margin: 10px 0 6px; font-size: 0.86rem; font-weight: 500; color: var(--tenue); }
@@ -424,6 +476,7 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
 .grupo-tabla summary .cuenta { color: var(--carmesi); font-weight: 600; font-size: 0.78rem; }
 .grupo-tabla .desagregar { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--tenue); margin: 4px 8px 6px 28px; }
 .grupo-tabla .desagregar select { max-width: 100%; flex: 1; min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: 0.85rem; }
+.grupo-tabla .desagregar select.modo { flex: 0 0 auto; width: auto; }
 .opcion-variable { display: flex; align-items: flex-start; gap: 10px; margin-left: 20px; padding: 6px 8px; font-size: 0.88rem; border-radius: 8px; cursor: pointer; transition: background 0.15s; }
 .opcion-variable:hover { background: var(--superficie-2); }
 .opcion-variable:has(input:checked) { color: var(--tinta); font-weight: 500; }
@@ -475,11 +528,25 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
   .globo::before { display: none; }
 }
 
+/* El encabezado se parte en dos líneas antes de que las secciones aprieten a la marca:
+   marca y perfil arriba, secciones abajo a lo ancho (se desplazan si no caben). */
+@media (max-width: 900px) {
+  .encabezado { flex-wrap: wrap; row-gap: 6px; }
+  .nav { flex: 1 1 100%; order: 2; justify-content: space-between; }
+  .nav-secciones { flex: 1 1 auto; margin: 0; padding: 0; border-right: 0; overflow-x: auto; scrollbar-width: none; }
+  .nav-seccion { padding: 7px 10px; font-size: 0.85rem; }
+}
+
 @media (max-width: 640px) {
   .principal { padding-top: 24px; }
   .marca-texto { display: none; }
   .barra-grupo { width: 100%; }
   .barra-grupo .boton-gris, .barra-grupo .boton-primario { flex: 1 1 auto; }
+  /* Sin dos columnas, el rótulo encabeza su grupo en lugar de separarlo con una línea vertical. */
+  .barra-seleccion { padding-left: 0; border-left: 0; }
+  .barra-rotulo { width: 100%; }
+  .menu-contenedor { flex: 1 1 100%; }
+  .menu { width: 100%; max-width: none; }
   .tabla-datos thead th { padding: 10px 8px; }
   .tabla-datos td { padding: 8px; }
   .dialogo { border-radius: 16px; padding: 22px 16px; }
@@ -498,9 +565,6 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
 .atajo-evaluacion p { margin: 0 0 12px; color: var(--tenue); font-size: 0.88rem; }
 
 /* Bloque de la matriz dentro del espacio de trabajo */
-.bloque { margin-top: 38px; }
-.titulo-bloque { font-family: var(--fuente-titulos); font-weight: 650; font-size: 1.2rem; letter-spacing: -0.015em; margin: 0; align-self: center; }
-.bloque .sub { margin: 0 0 12px; }
 
 /* Un criterio del cuestionario */
 .criterio {
