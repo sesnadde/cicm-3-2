@@ -1,6 +1,7 @@
 # Evaluar indicador: metodología de viabilidad
 
-La sección **Evaluar indicador** del portal aplica el *Proyecto de Metodología de viabilidad de
+La sección **Matriz de evaluación** del portal (un espacio propio en el encabezado, que no
+necesita datos cargados) aplica el *Proyecto de Metodología de viabilidad de
 indicadores* de la Secretaría Ejecutiva del Sistema Nacional Anticorrupción (2026), construido
 sobre las características que Mondragón Pérez (2002) establece para los indicadores.
 
@@ -19,8 +20,9 @@ escala y cálculo, sin DOM) y la interfaz en `public/js/app.js`. Pruebas en
    un desplegable explica qué evalúa el criterio.
 2. Con cada respuesta se llena, arriba del cuestionario, **el renglón de la matriz**: las diez
    puntuaciones, el puntaje acumulado y, cuando están los diez criterios, el porcentaje.
-3. Al agregarlo, el indicador pasa a la **matriz de evaluación** del espacio de trabajo, que
-   acumula un renglón por indicador evaluado y permite volver a abrir sus respuestas.
+3. Al agregarlo, el indicador pasa a la **matriz**, que acumula un renglón por indicador
+   evaluado y permite volver a abrir sus respuestas; el portal cambia a esa sección para que el
+   resultado se vea donde vive.
 4. La matriz y el detalle con la argumentación se descargan en CSV o Excel.
 
 No hace falta cargar ningún ZIP: la evaluación es documental y se puede hacer desde la pantalla

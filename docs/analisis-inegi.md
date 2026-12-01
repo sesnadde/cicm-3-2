@@ -62,6 +62,19 @@ Todas las columnas numéricas tienen catálogo con el mismo nombre (`catalogos/<
 dibuja 01–32. Otras columnas de catálogo (`autoinst_y`, `tramitse_r`, `puebindi_c`, `rnspni1`…) son
 **dimensiones** por las que se puede desagregar; `nombre1` (texto) también.
 
+**Desagregar en filas o en columnas.** No todas las tablas publican el sexo en columnas: en
+`m1s5p5cp2` (titulares de los OIC) o en cualquier tabla con una columna `sexo` de catálogo, el
+sexo es una **dimensión**, una fila por entidad y sexo. Desagregada así, cada fila se calcula por
+separado y un indicador no puede comparar los sexos entre sí. Por eso la desagregación admite
+también **columnas**: las categorías de la dimensión se vuelven columnas de la misma fila y,
+cuando son los sexos (Hombre, Mujer, No especificado), toman las claves clásicas `hombres`,
+`mujeres` y `no_especificado` — la serie resultante es indistinguible de la de una tabla que ya
+trae el sexo en columnas, así que el mapa, los rótulos y las fórmulas (`A.mujeres / A.total`) la
+tratan igual. Si la variable ya tenía columnas propias, se cruzan ambas (`Hombre – Confianza`),
+con el mismo tope de 60 columnas. La columna `total` se acumula sobre **todos** los registros de
+la unidad, no sumando las categorías: así los códigos del INEGI (NA, NSS, ND, NP) y las sumas
+parciales salen exactamente igual que sin desagregar.
+
 ## 4. De columnas del diccionario a variables con columnas
 
 Una tabla de censo trae ya agregadas dos cosas distintas en sus columnas: **los sexos** de una
@@ -216,7 +229,9 @@ Las cifras son **estimaciones de población**: cada registro pesa su factor de e
 único dato sin ponderar. El total agregado de cada variable se calcula sobre todos los registros
 y viaja con la serie (`resumen`): un promedio no se obtiene sumando los promedios por entidad.
 
-Quedan fuera de las tablas, pero sirven para **desagregar** (en renglones, no en columnas), las
+Quedan fuera de las tablas, pero sirven para **desagregar** (en renglones o en columnas, como en
+los censos: `SEXO` desagregado en columnas da `hombres` y `mujeres`, y los promedios se vuelven a
+pesar con el factor de expansión en vez de promediarse entre sí), las
 columnas de control del diseño muestral y de contexto (`CVE_AREAM`, `EST`, `N_TRA`, `NT_TIPO`,
 `TT_TIPO`) y cualquier otra pregunta de la misma sección con pocas categorías; no se cruzan
 columnas de secciones distintas. Los identificadores y los factores (`ID_*`, `CVEGEO`,

@@ -39,7 +39,7 @@ export async function descartarPaquete(paqueteId) {
   await enviar({ tipo: 'descartar', paqueteId });
 }
 
-/** peticiones: [{ tabla, variables: [ids], desagregarPor }] */
+/** peticiones: [{ tabla, variables: [ids], desagregarPor, desagregarEn }] */
 export async function calcular(paqueteId, peticiones, progreso) {
   return (await enviar({ tipo: 'calcular', paqueteId, peticiones }, [], progreso)).series;
 }

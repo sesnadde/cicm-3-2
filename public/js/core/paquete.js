@@ -55,7 +55,7 @@ export class Paquete {
     lector.fin();
   }
 
-  #resolver({ tabla: claveTabla, variables: idsVariables, desagregarPor = null }) {
+  #resolver({ tabla: claveTabla, variables: idsVariables, desagregarPor = null, desagregarEn = 'filas' }) {
     this.#porClave ??= new Map(this.estructura.tablas.map((t) => [t.clave, t]));
     const tabla = this.#porClave.get(claveTabla);
     if (!tabla) throw new Error(`No existe la tabla ${claveTabla}.`);
@@ -67,13 +67,15 @@ export class Paquete {
     if (desagregarPor && !tabla.dimensiones.some((d) => d.columna === desagregarPor)) {
       throw new Error(`La tabla ${claveTabla} no se puede desagregar por ${desagregarPor}.`);
     }
-    return { tabla, variables, desagregarPor };
+    if (!['filas', 'columnas'].includes(desagregarEn)) throw new Error(`Desagregación desconocida: ${desagregarEn}.`);
+    if (desagregarEn === 'columnas' && !desagregarPor) throw new Error('Para desagregar en columnas hay que elegir por qué columna.');
+    return { tabla, variables, desagregarPor, desagregarEn };
   }
 
   /**
    * Calcula varias peticiones a la vez. Las de microdatos que comparten archivo se resuelven
    * en una sola pasada: recorrer dos veces un CSV de 200 MB costaría el doble sin motivo.
-   * @param peticiones [{ tabla, variables: [ids], desagregarPor }]
+   * @param peticiones [{ tabla, variables: [ids], desagregarPor, desagregarEn }]
    * @param progreso   (fraccion, ruta) => void
    */
   calcularVarias(peticiones, progreso = null) {
@@ -81,7 +83,7 @@ export class Paquete {
     const series = new Map();
 
     for (const r of resueltas.filter((x) => !x.tabla.micro)) {
-      series.set(r, agregarTabla(r.tabla, this.#filas(r.tabla), r.variables, this.estructura.catalogos, r.desagregarPor));
+      series.set(r, agregarTabla(r.tabla, this.#filas(r.tabla), r.variables, this.estructura.catalogos, r.desagregarPor, r.desagregarEn));
     }
 
     const porArchivo = new Map();
@@ -99,12 +101,12 @@ export class Paquete {
       hechos++;
     }
 
-    return resueltas.flatMap((r) => series.get(r).map((s) => ({ ...s, tabla: r.tabla.clave, desagregarPor: r.desagregarPor })));
+    return resueltas.flatMap((r) => series.get(r).map((s) => ({ ...s, tabla: r.tabla.clave, desagregarPor: r.desagregarPor, desagregarEn: r.desagregarEn })));
   }
 
   /** Calcula las variables pedidas de una tabla. */
-  calcular(claveTabla, idsVariables, desagregarPor = null) {
-    return this.calcularVarias([{ tabla: claveTabla, variables: idsVariables, desagregarPor }])
-      .map(({ tabla, desagregarPor: _, ...serie }) => serie);
+  calcular(claveTabla, idsVariables, desagregarPor = null, desagregarEn = 'filas') {
+    return this.calcularVarias([{ tabla: claveTabla, variables: idsVariables, desagregarPor, desagregarEn }])
+      .map(({ tabla, desagregarPor: _, desagregarEn: __, ...serie }) => serie);
   }
 }

@@ -17,6 +17,17 @@
       <span class="marca-texto">Procesador de datos del INEGI</span>
     </a>
     <nav class="nav">
+      <!-- Cada función tiene su espacio: la portada, las variables y la matriz de viabilidad.
+           Las cuentas dicen qué hay en cada uno sin tener que entrar. -->
+      <div class="nav-secciones" aria-label="Secciones">
+        <button type="button" class="nav-seccion" id="nav-inicio" data-vista="inicio">Inicio</button>
+        <button type="button" class="nav-seccion" id="nav-trabajo" data-vista="trabajo">
+          Variables<span class="nav-cuenta" id="nav-cuenta-trabajo" hidden></span>
+        </button>
+        <button type="button" class="nav-seccion" id="nav-matriz" data-vista="matriz">
+          Matriz de evaluación<span class="nav-cuenta" id="nav-cuenta-matriz" hidden></span>
+        </button>
+      </div>
       <button type="button" class="nav-boton" id="btn-guardadas" hidden>Series guardadas</button>
       <div class="perfil">
         <button type="button" class="nav-boton perfil-boton" id="btn-perfil" aria-haspopup="menu" aria-expanded="false" hidden>Iniciar sesión</button>
@@ -89,22 +100,6 @@
           </li>
         </ol>
 
-        <h2 class="titulo-seccion">Para qué sirve</h2>
-        <p class="entrada-corta">Un <strong>indicador</strong> combina dos o más variables con una fórmula. Las variables que elijas se nombran <code>A</code>, <code>B</code>, <code>C</code>… en el orden en que las seleccionas, y esas letras valen solo dentro del indicador que estás creando.</p>
-        <ul class="ejemplos-indicador">
-          <li><strong>Porcentaje de mujeres en el personal.</strong> Una sola variable de Recursos humanos: <code>A.mujeres / A.total * 100</code>.</li>
-          <li><strong>Denuncias por cada 100 servidores públicos.</strong> Denuncias recibidas entre personal adscrito: <code>A / B * 100</code>.</li>
-          <li><strong>Variación entre dos años.</strong> Carga el mismo módulo de dos años: <code>(A - B) / B * 100</code>.</li>
-        </ul>
-        <details class="ayuda mas-ejemplos">
-          <summary>Cuatro ejemplos más</summary>
-          <ul>
-            <li><strong>Cobertura de códigos de ética.</strong> Instituciones con código de ética entre el total de instituciones: <code>A / B * 100</code>.</li>
-            <li><strong>Participación de una entidad en el total nacional.</strong> Marcando «calcular por entidad»: <code>A / suma(A) * 100</code>.</li>
-            <li><strong>Percepción de corrupción (ENCIG).</strong> Población que responde «Muy frecuente» entre el total de respuestas de la misma pregunta: <code>A / B * 100</code>.</li>
-            <li><strong>Calificación promedio de un servicio (ENCIG).</strong> La variable «Promedio» de la pregunta de calificación, directamente en el mapa.</li>
-          </ul>
-        </details>
       </div>
       <div class="inicio-carga">
         <label class="zona-carga" id="zona-carga">
@@ -125,18 +120,50 @@
 
     <!-- Paso 3: espacio de trabajo -->
     <section id="vista-trabajo" class="vista" hidden>
-      <h1 class="titulo-trabajo">Espacio de trabajo</h1>
+      <div class="trabajo-cabecera">
+        <h1 class="titulo-trabajo">Espacio de trabajo</h1>
+        <button type="button" class="globo-boton" aria-expanded="false" aria-controls="globo-trabajo" aria-label="Ver cómo se trabaja en esta pantalla">?</button>
+        <div class="globo globo-trabajo" id="globo-trabajo" role="dialog" aria-labelledby="globo-trabajo-titulo" hidden>
+          <h3 class="globo-titulo" id="globo-trabajo-titulo">Cómo se trabaja aquí</h3>
+          <p><strong>1 · Agrega datos.</strong> Con «Agregar datos» cargas otro ZIP del INEGI, eliges más variables de los paquetes ya abiertos o capturas cifras a mano (población, presupuesto…) para calcular tasas.</p>
+          <p class="globo-nota"><strong>2 · Selecciona variables</strong> con las casillas de la izquierda de la tabla. Se nombran <code>A</code>, <code>B</code>, <code>C</code>… en el orden en que las marcas, y con eso se habilitan «Crear tabla» y «Crear indicador».</p>
+          <p class="globo-nota"><strong>3 · Arma el resultado.</strong> Una tabla en formato ancho, un indicador con su fórmula (y su mapa, si es estatal) o una descarga en Excel o CSV.</p>
+          <p class="globo-nota">Evaluar la <strong>viabilidad</strong> de un indicador es otra cosa y tiene su propia sección en el encabezado, «Matriz de evaluación»: ahí no hacen falta datos cargados.</p>
+          <p class="globo-nota">Todo vive en esta pestaña: nada se envía a un servidor y la caché se borra al cerrarla.</p>
+        </div>
+      </div>
       <div class="barra">
         <div class="barra-grupo">
-          <button type="button" class="boton-gris" id="btn-manual"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Agregar información manualmente</button>
-          <button type="button" class="boton-gris" id="btn-otro-zip"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Cargar ZIP</button>
-          <button type="button" class="boton-gris" id="btn-mas-variables" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Más variables</button>
+          <div class="menu-contenedor">
+            <button type="button" class="boton-gris menu-boton" id="btn-agregar" aria-expanded="false" aria-controls="menu-agregar"
+              data-ayuda="Carga otro ZIP, trae más variables de los paquetes abiertos o captura cifras a mano.">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Agregar datos
+              <svg class="ico ico-punta" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="menu menu-datos" id="menu-agregar" aria-labelledby="btn-agregar" hidden>
+              <button type="button" class="menu-opcion" id="btn-otro-zip">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+                <span>Cargar otro ZIP<small>Censos de gobierno o encuestas, en CSV. Se procesa en tu navegador.</small></span>
+              </button>
+              <button type="button" class="menu-opcion" id="btn-mas-variables" hidden>
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M9 3v18"/></svg>
+                <span>Más variables de los paquetes abiertos<small>Vuelve a la lista de tablas sin cargar nada de nuevo.</small></span>
+              </button>
+              <button type="button" class="menu-opcion" id="btn-manual">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <span>Capturar información manualmente<small>Población, presupuesto u otra cifra por entidad, para tasas.</small></span>
+              </button>
+            </div>
+          </div>
+          <button type="button" class="boton-gris" id="btn-descargar"
+            data-ayuda="Baja en Excel o CSV todas las variables del espacio de trabajo, o solo las seleccionadas."><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Descargar</button>
         </div>
-        <div class="barra-grupo">
+        <!-- Acciones que operan sobre las variables marcadas: el rótulo dice de qué dependen y,
+             sin selección, quedan apagadas (aria-disabled) pero siguen explicando qué falta. -->
+        <div class="barra-grupo barra-seleccion">
+          <span class="barra-rotulo" id="barra-rotulo">Con lo seleccionado</span>
           <button type="button" class="boton-gris" id="btn-tabla"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/></svg>Crear tabla</button>
           <button type="button" class="boton-gris" id="btn-indicador"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>Crear indicador</button>
-          <button type="button" class="boton-gris" id="btn-evaluar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l2 2 4-4"/><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>Evaluar indicador</button>
-          <button type="button" class="boton-gris" id="btn-descargar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Descargar</button>
           <button type="button" class="boton-primario" id="btn-guardar" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>Guardar en base de datos</button>
         </div>
       </div>
@@ -165,27 +192,40 @@
         — la fuente no trae ese dato · * suma parcial: se omitieron registros NSS/ND/NP
       </p>
 
-      <!-- Matriz de evaluación de viabilidad: se llena con cada cuestionario respondido -->
-      <section class="bloque" id="bloque-evaluacion" hidden>
-        <div class="barra">
-          <h2 class="titulo-bloque">Matriz de evaluación de viabilidad</h2>
-          <div class="barra-grupo">
-            <button type="button" class="boton-gris" id="btn-evaluar-otro"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Evaluar otro indicador</button>
-            <button type="button" class="boton-gris" id="btn-descargar-evaluacion"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Descargar matriz</button>
-          </div>
+    </section>
+
+    <!-- Matriz de evaluación de viabilidad: su propio espacio, porque no necesita datos
+         cargados ni variables seleccionadas. Se llena con cada cuestionario respondido. -->
+    <section id="vista-matriz" class="vista" hidden>
+      <div class="trabajo-cabecera">
+        <h1 class="titulo-trabajo">Matriz de evaluación de viabilidad</h1>
+        <button type="button" class="globo-boton" aria-expanded="false" aria-controls="globo-matriz" aria-label="Ver cómo se llena la matriz">?</button>
+        <div class="globo globo-trabajo" id="globo-matriz" role="dialog" aria-labelledby="globo-matriz-titulo" hidden>
+          <h3 class="globo-titulo" id="globo-matriz-titulo">Cómo se llena la matriz</h3>
+          <p>Cada vez que respondes el cuestionario de los <strong>diez criterios</strong> de la metodología de viabilidad se agrega un renglón. No hace falta cargar ningún archivo.</p>
+          <p class="globo-nota">Si antes seleccionas un indicador en «Variables», el cuestionario llega con su nombre, su año y su fórmula ya escritos.</p>
+          <p class="globo-nota">«Ver o editar respuestas» vuelve a abrir el cuestionario de ese renglón con la evidencia que escribiste, para corregirla.</p>
         </div>
-        <p class="sub">Cada renglón es un indicador; las diez columnas centrales registran la puntuación de cada criterio y la última, el porcentaje de viabilidad resultante.</p>
-        <div class="tabla-contenedor">
-          <table class="tabla-datos tabla-matriz" id="tabla-matriz">
-            <thead><tr id="encabezado-matriz"></tr></thead>
-            <tbody id="cuerpo-matriz"></tbody>
-          </table>
+      </div>
+      <div class="barra">
+        <div class="barra-grupo">
+          <button type="button" class="boton-gris" id="btn-evaluar-otro"
+            data-ayuda="Abre el cuestionario de los diez criterios de viabilidad y agrega su resultado a la matriz."><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><span id="btn-evaluar-otro-texto">Evaluar indicador</span></button>
+          <button type="button" class="boton-gris" id="btn-descargar-evaluacion"
+            data-ayuda="Baja la matriz en Excel o CSV, o el detalle con la pregunta, la respuesta y la evidencia de cada criterio."><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Descargar matriz</button>
         </div>
-        <p class="leyenda-codigos">
-          <b>2</b> Sí: cumple totalmente · <b>1</b> Parcialmente · <b>0</b> No cumple ·
-          Porcentaje de viabilidad = (puntaje total ÷ 20) × 100
-        </p>
-      </section>
+      </div>
+      <p class="sub" id="matriz-sub">Cada renglón es un indicador; las diez columnas centrales registran la puntuación de cada criterio y la última, el porcentaje de viabilidad resultante.</p>
+      <div class="tabla-contenedor" id="matriz-contenedor" hidden>
+        <table class="tabla-datos tabla-matriz" id="tabla-matriz">
+          <thead><tr id="encabezado-matriz"></tr></thead>
+          <tbody id="cuerpo-matriz"></tbody>
+        </table>
+      </div>
+      <p class="leyenda-codigos" id="leyenda-matriz" hidden>
+        <b>2</b> Sí: cumple totalmente · <b>1</b> Parcialmente · <b>0</b> No cumple ·
+        Porcentaje de viabilidad = (puntaje total ÷ 20) × 100
+      </p>
     </section>
   </main>
 
@@ -307,6 +347,22 @@
         <span class="sub">Si evalúas un indicador del espacio de trabajo, se copia sola.</span>
       </label>
 
+      <!-- Qué es un indicador: hace falta aquí, donde se evalúa uno y se escribe su fórmula a
+           mano, no en la portada, donde todavía no hay nada que evaluar. -->
+      <details class="ayuda">
+        <summary>Qué es un indicador y ejemplos de fórmulas</summary>
+        <p class="sub">Un <strong>indicador</strong> combina dos o más variables con una fórmula. Las variables que elijas se nombran <code>A</code>, <code>B</code>, <code>C</code>… en el orden en que las seleccionas, y esas letras valen solo dentro del indicador que estás creando.</p>
+        <ul>
+          <li><strong>Porcentaje de mujeres en el personal.</strong> Una sola variable de Recursos humanos: <code>A.mujeres / A.total * 100</code>.</li>
+          <li><strong>Denuncias por cada 100 servidores públicos.</strong> Denuncias recibidas entre personal adscrito: <code>A / B * 100</code>.</li>
+          <li><strong>Variación entre dos años.</strong> Carga el mismo módulo de dos años: <code>(A - B) / B * 100</code>.</li>
+          <li><strong>Cobertura de códigos de ética.</strong> Instituciones con código de ética entre el total de instituciones: <code>A / B * 100</code>.</li>
+          <li><strong>Participación de una entidad en el total nacional.</strong> Marcando «calcular por entidad»: <code>A / suma(A) * 100</code>.</li>
+          <li><strong>Percepción de corrupción (ENCIG).</strong> Población que responde «Muy frecuente» entre el total de respuestas de la misma pregunta: <code>A / B * 100</code>.</li>
+          <li><strong>Calificación promedio de un servicio (ENCIG).</strong> La variable «Promedio» de la pregunta de calificación, directamente en el mapa.</li>
+        </ul>
+      </details>
+
       <!-- La fila de la matriz se repinta con cada respuesta; quien use lector de pantalla
            escucha el contador del pie, no la tabla entera cada vez. -->
       <div class="matriz-viva" id="evaluacion-previa"></div>
@@ -399,6 +455,19 @@
       <label class="etiqueta crece" id="mapa-categoria-etiqueta" hidden>Categoría
         <select class="campo" id="mapa-categoria"></select>
       </label>
+      <label class="etiqueta">Encabezado
+        <select class="campo" id="mapa-con-titulo">
+          <option value="si">Con título</option>
+          <option value="no">Sin título</option>
+        </select>
+      </label>
+      <button type="button" class="globo-boton globo-boton-campo" aria-expanded="false" aria-controls="globo-encabezado" aria-label="Ver qué cambia al descargar el mapa sin título">?</button>
+      <div class="globo globo-encabezado" id="globo-encabezado" role="dialog" aria-labelledby="globo-encabezado-titulo" hidden>
+        <h3 class="globo-titulo" id="globo-encabezado-titulo">Con título o sin título</h3>
+        <p><strong>«Sin título»</strong> quita el título y el subtítulo (y la banda que ocupan) para pegar el mapa en un documento o una lámina que ya los lleva.</p>
+        <p class="globo-nota">La línea de la fuente se conserva siempre: es la cita del dato.</p>
+        <p class="globo-nota">Se descarga tal como se ve aquí, lo mismo en SVG que en PNG.</p>
+      </div>
     </div>
     <div class="mapa" id="mapa"></div>
     <div class="pie">

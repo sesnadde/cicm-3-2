@@ -15,7 +15,7 @@
 // factor de expansión de la encuesta (FAC_P18, FAC_TRA o FAC_VIV).
 import { parseCsv } from './csv.js';
 import { ErrorPaquete, comoObjetos, leerMetadatos, normalizarClave } from './inegi.js';
-import { claveComponente, MAX_COLUMNAS } from './columnas.js';
+import { claveComponente, columnasEnCruce, componentesDe, ETIQUETAS_BASE, MAX_COLUMNAS } from './columnas.js';
 import { recortar, resumirEtiquetas } from './texto.js';
 import { etiquetaTotal } from './agregacion.js';
 
@@ -377,7 +377,7 @@ export function agregarMicrodatos(peticiones, recorrer) {
 
   const preparar = (encabezado) => {
     const idx = new Map(encabezado.map((h, i) => [h.trim().toUpperCase(), i]));
-    const planes = peticiones.map(({ tabla, variables, desagregarPor }) => {
+    const planes = peticiones.map(({ tabla, variables, desagregarPor, desagregarEn = 'filas' }) => {
       const indice = (columna) => {
         const i = idx.get(String(columna).toUpperCase());
         if (i === undefined) throw new Error(`El archivo de microdatos de ${tabla.clave} no tiene la columna ${columna}.`);
@@ -420,6 +420,7 @@ export function agregarMicrodatos(peticiones, recorrer) {
         iUnidad: tabla.unidad.columna ? indice(tabla.unidad.columna) : -1,
         iFactor: tabla.factor ? indice(tabla.factor) : -1,
         iDim: dim ? indice(dim.columna) : -1,
+        enColumnas: Boolean(dim) && desagregarEn === 'columnas',
         mapaDim: dim ? (tabla.micro.catalogos[dim.columna] ?? {}) : null,
         catalogoUnidad: tabla.micro.catalogos[tabla.unidad.columna] ?? {},
         grupos: new Map(),
@@ -487,19 +488,70 @@ export function agregarMicrodatos(peticiones, recorrer) {
   return planes.map((pl) => {
     const orden = [...pl.grupos.values()].sort((a, b) => colador.compare(a.clave, b.clave) || colador.compare(a.catBruta, b.catBruta));
     const valores = (grupo, columnas) => Object.fromEntries(columnas.map(({ clave, j }) => [clave, celda(grupo, pl.vars[j], j)]));
-    return pl.variables.map((v, iv) => ({
-      variableId: v.id,
-      // Las respuestas de la pregunta viajan con la serie: son sus columnas.
-      desglose: v.desglose ? v.desglose.map((d) => ({ clave: d.clave, etiqueta: d.etiqueta })) : null,
-      filas: orden.map((g) => ({
-        clave: g.clave,
-        unidad: g.unidad,
-        categoria: g.categoria,
-        ...valores(g, pl.porVariable[iv]),
-      })),
-      // El total agregado se calcula sobre todos los registros: un promedio no se puede
-      // obtener sumando los promedios de cada entidad.
-      resumen: valores(pl.total, pl.porVariable[iv]),
-    }));
+    if (!pl.enColumnas) {
+      return pl.variables.map((v, iv) => ({
+        variableId: v.id,
+        // Las respuestas de la pregunta viajan con la serie: son sus columnas.
+        desglose: v.desglose ? v.desglose.map((d) => ({ clave: d.clave, etiqueta: d.etiqueta })) : null,
+        filas: orden.map((g) => ({
+          clave: g.clave,
+          unidad: g.unidad,
+          categoria: g.categoria,
+          ...valores(g, pl.porVariable[iv]),
+        })),
+        // El total agregado se calcula sobre todos los registros: un promedio no se puede
+        // obtener sumando los promedios de cada entidad.
+        resumen: valores(pl.total, pl.porVariable[iv]),
+      }));
+    }
+
+    // Desagregación en columnas: una fila por unidad y una columna por categoría. Juntar los
+    // grupos de una misma unidad es exacto incluso para los promedios, porque cada grupo guarda
+    // aparte el peso del factor de expansión.
+    const juntar = (grupos, clave, unidad) => {
+      const g = nuevoGrupo(clave, unidad, '', '', pl.vars.length, pl.conPeso);
+      for (const x of grupos) {
+        g.registros += x.registros;
+        for (let j = 0; j < pl.vars.length; j++) {
+          g.suma[j] += x.suma[j];
+          if (g.peso) g.peso[j] += x.peso[j];
+        }
+      }
+      return g;
+    };
+    const categorias = [...new Map(orden.map((g) => [g.catBruta, { bruta: g.catBruta, etiqueta: g.categoria || 'Sin dato' }])).values()]
+      .sort((a, b) => colador.compare(a.bruta, b.bruta));
+    const porUnidad = new Map(); // clave de unidad → categoría bruta → grupo
+    for (const g of orden) {
+      if (!porUnidad.has(g.clave)) porUnidad.set(g.clave, new Map());
+      porUnidad.get(g.clave).set(g.catBruta, g);
+    }
+    const unidades = [...porUnidad].map(([clave, suyas]) => juntar([...suyas.values()], clave, [...suyas.values()][0].unidad));
+    // El total agregado se pivota igual: una columna por categoría, sobre todos los registros.
+    const globales = new Map(categorias.map((c) => [c.bruta, juntar(orden.filter((g) => g.catBruta === c.bruta), 'TOTAL', '')]));
+
+    return pl.variables.map((v, iv) => {
+      const columnas = pl.porVariable[iv];
+      const jDe = new Map(columnas.map((c) => [c.clave, c.j]));
+      const etiquetas = { ...ETIQUETAS_BASE, ...Object.fromEntries((v.desglose ?? []).map((d) => [d.clave, d.etiqueta])) };
+      const { desglose, celdas } = columnasEnCruce(categorias, columnas.map((c) => c.clave), etiquetas);
+      const comps = componentesDe({ desglose });
+      const valor = (g, comp) => {
+        const j = jDe.get(comp);
+        return g && j !== undefined ? celda(g, pl.vars[j], j) : null;
+      };
+      const fila = (base, porCategoria) => {
+        const f = Object.fromEntries(comps.map((c) => [c, null]));
+        f.total = valor(base, 'total');
+        for (const c of celdas) f[c.clave] = valor(porCategoria.get(c.bruta), c.comp);
+        return f;
+      };
+      return {
+        variableId: v.id,
+        desglose,
+        filas: unidades.map((t) => ({ clave: t.clave, unidad: t.unidad, categoria: '', ...fila(t, porUnidad.get(t.clave)) })),
+        resumen: fila(pl.total, globales),
+      };
+    });
   });
 }

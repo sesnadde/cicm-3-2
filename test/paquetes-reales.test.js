@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { Paquete } from '../public/js/core/paquete.js';
+import { claveSexo } from '../public/js/core/columnas.js';
 
 const dir = process.env.INEGI_DIR ?? path.resolve(import.meta.dirname, '../../INEGI');
 const zips = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.zip')) : [];
@@ -26,6 +27,26 @@ test('todas las tablas de todos los paquetes se leen y calculan', opciones, () =
       const series = p.calcular(t.clave, t.variables.map((v) => v.id));
       assert.ok(series.every((s) => s.filas.length > 0), `${z} ${t.clave} sin filas`);
       if (t.nivel === 'Estatal') assert.ok(series[0].filas.every((f) => /^\d{2}$/.test(f.clave)), `${z} ${t.clave} claves`);
+      // Donde el sexo es una dimensión (m1s5p5cp2, m1s1p6…), desagregarlo en columnas deja una
+      // sola fila por unidad y no cambia el total: es el mismo cálculo sobre los mismos registros.
+      // Las columnas clásicas solo salen si la dimensión son únicamente sexos; el catálogo real
+      // `sexo_i` incluye además "Vacante" y los códigos del INEGI, y entonces cada categoría
+      // estrena su columna.
+      const sexo = t.dimensiones.find((d) => /^sexo/i.test(d.columna));
+      if (!sexo) continue;
+      const v = t.variables.find((x) => x.columnas?.total) ?? t.variables[0];
+      const [plano] = p.calcular(t.clave, [v.id]);
+      const [s] = p.calcular(t.clave, [v.id], sexo.columna, 'columnas');
+      assert.deepEqual(s.filas.map((f) => [f.clave, f.total]), plano.filas.map((f) => [f.clave, f.total]),
+        `${z} ${t.clave}: el total cambió al desagregar el sexo en columnas`);
+      // Y cada valor que tenía su propia fila aparece intacto en su columna.
+      if (Object.keys(v.columnas ?? {}).length !== 1) continue;
+      const [enFilas] = p.calcular(t.clave, [v.id], sexo.columna);
+      const clave = (categoria) => s.desglose?.find((d) => d.etiqueta === categoria)?.clave ?? claveSexo(categoria);
+      for (const f of enFilas.filas) {
+        const fila = s.filas.find((x) => x.clave === f.clave);
+        assert.deepEqual(fila[clave(f.categoria)], f.total, `${z} ${t.clave}: ${f.unidad} · ${f.categoria}`);
+      }
     }
   }
 });

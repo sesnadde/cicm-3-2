@@ -1,11 +1,11 @@
 // Agregación de una tabla INEGI por unidad: entidad federativa (CNGE), institución (CNGF)
 // o total federal, con desagregación opcional por una columna de catálogo.
 import { normalizarClave } from './inegi.js';
-import { COMPONENTES, componentesDe, ETIQUETAS_BASE } from './columnas.js';
+import { columnasEnCruce, COMPONENTES, componentesDe, ETIQUETAS_BASE } from './columnas.js';
 
 // El vocabulario de columnas vive en columnas.js (lo comparte el servidor); se reexporta aquí
 // para que los módulos que agregan y exportan tengan un solo sitio de donde importar.
-export { COMPONENTES, componentesDe, ETIQUETAS_BASE } from './columnas.js';
+export { columnasEnCruce, COMPONENTES, componentesDe, ETIQUETAS_BASE } from './columnas.js';
 
 /** Nombre visible de cada columna de estas series (las del desglose mandan sobre las clásicas). */
 export function etiquetasComponentes(series) {
@@ -125,9 +125,11 @@ const colador = new Intl.Collator('es', { numeric: true });
  * @param variables  variables de la tabla a calcular
  * @param catalogos  catálogos del paquete
  * @param desagregarPor  columna de dimensión o null
+ * @param desagregarEn   'filas' (una fila por unidad y categoría) o 'columnas' (una columna por
+ *   categoría, para que un indicador pueda comparar categorías de la misma unidad)
  * @returns {{variableId:string, filas:object[]}[]}
  */
-export function agregarTabla(tabla, filas, variables, catalogos, desagregarPor = null) {
+export function agregarTabla(tabla, filas, variables, catalogos, desagregarPor = null, desagregarEn = 'filas') {
   const [enc = [], ...datos] = filas;
   const idx = new Map(enc.map((h, i) => [h.trim(), i])); // por nombre: el orden puede diferir del diccionario
   const indice = (col) => {
@@ -141,9 +143,16 @@ export function agregarTabla(tabla, filas, variables, catalogos, desagregarPor =
   const iNombre = idx.get('nombre1') ?? -1;
   const catUnidad = tipo === 'estado' ? catalogos.cve_ent : catalogos[columna];
   const catDim = desagregarPor ? catalogos[desagregarPor] : null;
+  const enColumnas = iDim >= 0 && desagregarEn === 'columnas';
 
   const columnas = [...new Set(variables.flatMap((v) => Object.values(v.columnas)))].map((c) => [c, indice(c)]);
+  const nuevoGrupo = (clave, unidad, categoria, catBruta) =>
+    ({ clave, unidad, categoria, catBruta, registros: 0, acum: new Map(columnas.map(([c]) => [c, new Acumulador()])) });
   const grupos = new Map();
+  // Con la desagregación en columnas, la fila de cada unidad necesita además su total sobre
+  // TODOS sus registros: el mismo valor que daría la tabla sin desagregar, no una suma de
+  // categorías (así los códigos del INEGI y las sumas parciales se resuelven igual).
+  const totales = enColumnas ? new Map() : null;
   for (const f of datos) {
     // Algunas tablas incluyen una fila "TOTAL" que duplicaría la suma (p. ej. CDMX en m1s5p28a).
     if (iNombre >= 0 && (f[iNombre] ?? '').trim().toUpperCase() === 'TOTAL') continue;
@@ -155,28 +164,80 @@ export function agregarTabla(tabla, filas, variables, catalogos, desagregarPor =
     if (!g) {
       const unidad = tipo === 'nacional' ? 'Total federal' : (catUnidad?.[normalizarClave(bruta)] ?? bruta);
       const categoria = iDim >= 0 ? (catDim?.[normalizarClave(catBruta)] ?? catBruta) : '';
-      g = { clave, unidad, categoria, catBruta, registros: 0, acum: new Map(columnas.map(([c]) => [c, new Acumulador()])) };
+      g = nuevoGrupo(clave, unidad, categoria, catBruta);
       grupos.set(k, g);
     }
-    g.registros++;
-    for (const [c, i] of columnas) g.acum.get(c).agregar(f[i]);
+    const destinos = [g];
+    if (totales) {
+      let t = totales.get(clave);
+      if (!t) totales.set(clave, t = nuevoGrupo(g.clave, g.unidad, '', ''));
+      destinos.push(t);
+    }
+    for (const d of destinos) {
+      d.registros++;
+      for (const [c, i] of columnas) d.acum.get(c).agregar(f[i]);
+    }
   }
 
   const orden = [...grupos.values()].sort((a, b) => colador.compare(a.clave, b.clave) || colador.compare(a.catBruta, b.catBruta));
-  return variables.map((v) => {
-    const comps = componentesDe(v);
-    return {
-      variableId: v.id,
-      desglose: v.desglose ?? null, // siempre presente: null = la serie usa las columnas clásicas
-      filas: orden.map((g) => {
-        const celda = (comp) => (v.columnas[comp] ? g.acum.get(v.columnas[comp]).celda() : null);
-        return {
+  /** Celda de una variable en un grupo; null = la fuente no tiene esa columna. */
+  const valorDe = (v) => (g, comp) => {
+    if (!g) return null;
+    if (v.medida === 'registros') return { v: g.registros, c: null, p: false };
+    return v.columnas[comp] ? g.acum.get(v.columnas[comp]).celda() : null;
+  };
+
+  if (!enColumnas) {
+    return variables.map((v) => {
+      const comps = componentesDe(v);
+      const valor = valorDe(v);
+      return {
+        variableId: v.id,
+        desglose: v.desglose ?? null, // siempre presente: null = la serie usa las columnas clásicas
+        filas: orden.map((g) => ({
           clave: g.clave,
           unidad: g.unidad,
           categoria: g.categoria,
-          ...Object.fromEntries(comps.map((c) => [c, celda(c)])),
+          ...Object.fromEntries(comps.map((c) => [c, valor(g, c)])),
           ...(v.medida === 'registros' ? { total: { v: g.registros, c: null, p: false } } : {}),
+        })),
+      };
+    });
+  }
+
+  // Las categorías de la dimensión, en el mismo orden en que irían como filas.
+  const categorias = [...new Map(orden.map((g) => [g.catBruta, { bruta: g.catBruta, etiqueta: g.categoria || 'Sin dato' }])).values()]
+    .sort((a, b) => colador.compare(a.bruta, b.bruta));
+  const porUnidad = new Map(); // clave de unidad → categoría bruta → grupo
+  for (const g of orden) {
+    if (!porUnidad.has(g.clave)) porUnidad.set(g.clave, new Map());
+    porUnidad.get(g.clave).set(g.catBruta, g);
+  }
+  const unidades = [...totales.values()].sort((a, b) => colador.compare(a.clave, b.clave));
+
+  return variables.map((v) => {
+    const propias = v.medida === 'registros' ? [] : componentesDe(v).filter((c) => v.columnas[c]);
+    const etiquetas = { ...ETIQUETAS_BASE, ...Object.fromEntries((v.desglose ?? []).map((d) => [d.clave, d.etiqueta])) };
+    const { desglose, celdas } = columnasEnCruce(categorias, propias, etiquetas);
+    const comps = componentesDe({ desglose });
+    const valor = valorDe(v);
+    // Columna «total» de la fila: la de la variable sobre todos los registros de la unidad. Si la
+    // fuente no publica un total pero la variable solo trae una columna, esa columna hace de total.
+    const compTotal = v.medida === 'registros' || v.columnas.total ? 'total' : (propias.length === 1 ? propias[0] : null);
+    return {
+      variableId: v.id,
+      desglose,
+      filas: unidades.map((t) => {
+        const suyas = porUnidad.get(t.clave);
+        const fila = {
+          clave: t.clave,
+          unidad: t.unidad,
+          categoria: '',
+          ...Object.fromEntries(comps.map((c) => [c, null])),
         };
+        fila.total = compTotal ? valor(t, compTotal) : null;
+        for (const c of celdas) fila[c.clave] = valor(suyas?.get(c.bruta), c.comp);
+        return fila;
       }),
     };
   });

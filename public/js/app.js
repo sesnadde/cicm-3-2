@@ -22,6 +22,7 @@ const OPCIONES_INMEDIATAS = 12; // desagregaciones que se pintan sin esperar a q
 const CLAVE_CACHE = 'cicm.trabajo.v1';
 
 const estado = {
+  vista: 'inicio', // espacio a la vista: 'inicio' | 'trabajo' (variables) | 'matriz'
   paquetes: [], // [{ id, nombre, estructura }] abiertos en el worker
   series: [], // espacio de trabajo
   seleccion: [], // ids de series, en orden de selección (define las letras A, B, C…)
@@ -44,7 +45,9 @@ const esAdmin = () => estado.perfil.rol === 'admin';
 let avisoCache = false;
 function guardarCache() {
   try {
-    sessionStorage.setItem(CLAVE_CACHE, JSON.stringify({ series: estado.series, seleccion: estado.seleccion, evaluaciones: estado.evaluaciones }));
+    sessionStorage.setItem(CLAVE_CACHE, JSON.stringify({
+      series: estado.series, seleccion: estado.seleccion, evaluaciones: estado.evaluaciones, vista: estado.vista,
+    }));
   } catch {
     try { sessionStorage.removeItem(CLAVE_CACHE); } catch { /* sin almacenamiento */ }
     if (!avisoCache) aviso('El espacio de trabajo es grande: no se conservará si recargas la página. Descarga tus resultados.');
@@ -59,7 +62,30 @@ function leerCache() {
       estado.seleccion = (datos.seleccion ?? []).filter((id) => datos.series.some((s) => s.id === id));
     }
     if (Array.isArray(datos?.evaluaciones)) estado.evaluaciones = datos.evaluaciones;
+    // Al recargar se vuelve al mismo espacio, salvo que ya no tenga nada que mostrar. Una caché
+    // anterior a las secciones no lo trae: se deduce de lo que haya guardado.
+    if (VISTAS.includes(datos?.vista)) estado.vista = datos.vista;
+    else if (estado.series.length) estado.vista = 'trabajo';
+    else if (estado.evaluaciones.length) estado.vista = 'matriz';
+    if (estado.vista === 'trabajo' && !estado.series.length) estado.vista = 'inicio';
+    if (estado.vista === 'matriz' && !estado.evaluaciones.length) estado.vista = 'inicio';
   } catch { /* caché ilegible: se ignora */ }
+}
+
+/**
+ * Cada función tiene su espacio y el encabezado decide cuál se ve: la portada (qué es esto y
+ * cómo se carga un paquete), las variables (tabla, indicadores, mapas y descargas) y la matriz
+ * de viabilidad (que no necesita datos cargados). Así ninguna estorba a las otras.
+ */
+const VISTAS = ['inicio', 'trabajo', 'matriz'];
+
+function mostrarVista(vista) {
+  if (!VISTAS.includes(vista)) return;
+  estado.vista = vista;
+  guardarCache();
+  pintarTrabajo();
+  // Cambiar de espacio es como cambiar de página: la lectura empieza arriba.
+  globalThis.scrollTo?.({ top: 0, behavior: 'smooth' });
 }
 
 function agregarSeries(nuevas) {
@@ -72,7 +98,9 @@ function agregarSeries(nuevas) {
   }
   if (omitidas) aviso(`${omitidas} serie(s) ya estaban en el espacio de trabajo y no se duplicaron.`);
   guardarCache();
-  pintarTrabajo();
+  // Agregar variables lleva a su espacio: ahí están la tabla y las acciones que las usan.
+  if (estado.series.length) mostrarVista('trabajo');
+  else pintarTrabajo();
   return nuevas.length - omitidas;
 }
 
@@ -160,6 +188,8 @@ $('#btn-logout').addEventListener('click', async () => {
 const dlgVariables = $('#dlg-variables');
 const marcadas = new Map(); // `${paqueteId}|${variableId}` → { paqueteId, tabla, variableId }
 const desagregaciones = new Map(); // `${paqueteId}|${tabla}` → columna
+// `${paqueteId}|${tabla}` → 'columnas' cuando la desagregación va en columnas (si no está, en filas)
+const modosDesagregacion = new Map();
 
 function progreso(pct, texto) {
   $('#carga').hidden = false;
@@ -218,6 +248,7 @@ async function quitarPaquete(paqueteId) {
   estado.paquetes = estado.paquetes.filter((x) => x.id !== paqueteId);
   for (const llave of [...marcadas.keys()]) if (llave.startsWith(`${paqueteId}|`)) marcadas.delete(llave);
   for (const llave of [...desagregaciones.keys()]) if (llave.startsWith(`${paqueteId}|`)) desagregaciones.delete(llave);
+  for (const llave of [...modosDesagregacion.keys()]) if (llave.startsWith(`${paqueteId}|`)) modosDesagregacion.delete(llave);
   await descartarPaquete(paqueteId).catch(() => {});
   aviso(`Se quitó «${p.nombre}». Las variables que ya habías agregado al espacio de trabajo se conservan.`);
   pintarSeleccion(null);
@@ -276,8 +307,30 @@ function pintarSeleccion(paqueteAbierto) {
           for (const ev of ['focus', 'pointerdown']) select.addEventListener(ev, llenar);
         }
         select.value = elegida;
-        select.addEventListener('change', () => (select.value ? desagregaciones.set(llaveTabla, select.value) : desagregaciones.delete(llaveTabla)));
-        detalles.append(el('label', { class: 'desagregar' }, 'Desagregar:', select));
+        // En filas, cada categoría abre su propia fila (una por entidad y categoría) y los
+        // indicadores se calculan dentro de cada una; en columnas, las categorías son columnas de
+        // la misma fila, que es lo que permite compararlas (A.mujeres / A.total * 100).
+        const modo = el('select', {
+          class: 'campo modo',
+          'aria-label': `Cómo desagregar ${t.clave}`,
+          title: 'En filas: una fila por unidad y categoría. En columnas: una columna por categoría, para comparar categorías de la misma unidad en un indicador (A.mujeres / A.total * 100) y en el mapa.',
+        }, el('option', { value: 'filas' }, 'en filas'), el('option', { value: 'columnas' }, 'en columnas'));
+        modo.value = modosDesagregacion.get(llaveTabla) ?? 'filas';
+        modo.disabled = !elegida;
+        modo.addEventListener('change', () => {
+          if (modo.value === 'columnas') modosDesagregacion.set(llaveTabla, 'columnas');
+          else modosDesagregacion.delete(llaveTabla);
+        });
+        select.addEventListener('change', () => {
+          if (select.value) desagregaciones.set(llaveTabla, select.value);
+          else desagregaciones.delete(llaveTabla);
+          modo.disabled = !select.value;
+          if (!select.value) {
+            modo.value = 'filas';
+            modosDesagregacion.delete(llaveTabla);
+          }
+        });
+        detalles.append(el('label', { class: 'desagregar' }, 'Desagregar:', select, modo));
       }
       for (const v of t.variables) {
         const llave = `${p.id}|${v.id}`;
@@ -343,6 +396,7 @@ $('#btn-vaciar').addEventListener('click', () => {
   const n = marcadas.size;
   marcadas.clear();
   desagregaciones.clear();
+  modosDesagregacion.clear();
   pintarSeleccion(null);
   aviso(`Se desmarcaron ${n} variable(s). Los paquetes cargados siguen disponibles.`);
 });
@@ -361,7 +415,12 @@ $('#btn-siguiente').addEventListener('click', async () => {
         porTabla.get(m.tabla).push(m.variableId);
       }
       if (!porTabla.size) continue;
-      const peticiones = [...porTabla].map(([tabla, variables]) => ({ tabla, variables, desagregarPor: desagregaciones.get(`${p.id}|${tabla}`) ?? null }));
+      const peticiones = [...porTabla].map(([tabla, variables]) => ({
+        tabla,
+        variables,
+        desagregarPor: desagregaciones.get(`${p.id}|${tabla}`) ?? null,
+        desagregarEn: modosDesagregacion.get(`${p.id}|${tabla}`) ?? 'filas',
+      }));
       for (const r of await calcular(p.id, peticiones, progreso)) nuevas.push(construirSerie(p.estructura, r));
     }
     const agregadas = agregarSeries(nuevas);
@@ -380,6 +439,9 @@ function construirSerie(estructura, resultado) {
   const tabla = estructura.tablas.find((t) => t.clave === resultado.tabla);
   const variable = tabla.variables.find((v) => v.id === resultado.variableId);
   const dim = tabla.dimensiones.find((d) => d.columna === resultado.desagregarPor);
+  // La misma variable desagregada en filas y en columnas son dos series distintas: la
+  // desagregación lo dice, porque es parte de lo que identifica a una serie guardada.
+  const enColumnas = Boolean(dim) && resultado.desagregarEn === 'columnas';
   // La nota metodológica viene del lector del formato; un conteo de registros no la lleva.
   const nota = variable.medida === 'registros' ? '' : (tabla.nota ?? '');
   return {
@@ -390,7 +452,7 @@ function construirSerie(estructura, resultado) {
     anio: estructura.anio,
     periodo: tabla.periodo,
     fuente: [`INEGI. ${estructura.titulo}. ${estructura.unidadDeAnalisis} ${tabla.clave}: ${tabla.contenido}`, nota].filter(Boolean).join(' '),
-    desagregacion: dim?.etiqueta ?? null,
+    desagregacion: dim ? `${dim.etiqueta}${enColumnas ? ' (en columnas)' : ''}` : null,
     // Columnas propias de la variable: en una encuesta, las respuestas de la pregunta.
     desglose: resultado.desglose ?? null,
     filas: resultado.filas,
@@ -400,8 +462,55 @@ function construirSerie(estructura, resultado) {
   };
 }
 
+for (const boton of document.querySelectorAll('.nav-seccion')) {
+  boton.addEventListener('click', () => mostrarVista(boton.dataset.vista));
+}
+// La marca vuelve a la portada sin recargar: recargar conservaría el espacio en el que estabas.
+$('.marca').addEventListener('click', (e) => { e.preventDefault(); mostrarVista('inicio'); });
+
 const entrada = $('#entrada-zip');
 entrada.addEventListener('change', () => { cargarArchivos(entrada.files); entrada.value = ''; });
+// Menú «Agregar datos»: las tres maneras de traer datos caben en una sola entrada de la barra,
+// con teclado completo (flechas, Inicio/Fin, Esc). Antes eran tres botones compitiendo con los
+// otros cinco; aquí la barra solo muestra el punto de entrada y el menú explica cada opción.
+const menuAgregar = $('#menu-agregar');
+const botonAgregar = $('#btn-agregar');
+const opcionesAgregar = () => [...menuAgregar.querySelectorAll('.menu-opcion')].filter((b) => !b.hidden);
+
+function abrirMenuAgregar(abrir, conFoco = false) {
+  botonAgregar.setAttribute('aria-expanded', String(abrir));
+  menuAgregar.hidden = !abrir;
+  if (abrir) ocultarTooltip();
+  if (conFoco) (abrir ? opcionesAgregar()[0] : botonAgregar)?.focus();
+}
+
+botonAgregar.addEventListener('click', () => abrirMenuAgregar(menuAgregar.hidden));
+botonAgregar.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  abrirMenuAgregar(true, true);
+});
+// Elegir una opción cierra el menú; su propio manejador (cargar ZIP, más variables…) sigue corriendo.
+menuAgregar.addEventListener('click', () => abrirMenuAgregar(false));
+menuAgregar.addEventListener('keydown', (e) => {
+  const opciones = opcionesAgregar();
+  const i = opciones.indexOf(document.activeElement);
+  const destino = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: opciones.length - 1 }[e.key];
+  if (destino === undefined) return;
+  e.preventDefault();
+  opciones[(destino + opciones.length) % opciones.length]?.focus();
+});
+// Al salir del menú (Tab, clic fuera o Esc) se cierra: lo que no se está usando no ocupa pantalla.
+menuAgregar.addEventListener('focusout', (e) => {
+  if (!menuAgregar.contains(e.relatedTarget) && e.relatedTarget !== botonAgregar) abrirMenuAgregar(false);
+});
+document.addEventListener('click', (e) => {
+  if (!menuAgregar.hidden && !e.target.closest('.menu-contenedor')) abrirMenuAgregar(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !menuAgregar.hidden) abrirMenuAgregar(false, true);
+});
+
 $('#btn-otro-zip').addEventListener('click', () => entrada.click());
 $('#btn-mas-variables').addEventListener('click', () => {
   pintarSeleccion(null);
@@ -433,16 +542,61 @@ function seriesVisibles() {
   return q ? estado.series.filter((s) => buscableDe(s).includes(q)) : estado.series;
 }
 
+/**
+ * Las acciones que operan sobre las variables marcadas (tabla, indicador, guardar) se apagan
+ * mientras no haya selección, pero siguen visibles y explicando en su globo qué falta: un botón
+ * que desaparece no enseña nada, y uno `disabled` ni siquiera recibe el ratón para explicarse.
+ * Por eso se marcan con aria-disabled y al pulsarlas avisan (exigirSeleccion).
+ */
+const AYUDA_ACCIONES = {
+  '#btn-tabla': [
+    'Arma con las variables seleccionadas una tabla en formato ancho (una fila por entidad) y la descarga en Excel o CSV.',
+    'Primero marca variables con las casillas de la tabla: con ellas se arma la tabla ancha.',
+  ],
+  '#btn-indicador': [
+    'Combina las variables seleccionadas con una fórmula. Se nombran A, B, C… en el orden en que las marcaste; con una basta (A.mujeres / A.total * 100).',
+    'Primero marca con sus casillas las variables que entran en la fórmula; con una basta (A.mujeres / A.total * 100).',
+  ],
+  '#btn-guardar': [
+    'Guarda las variables seleccionadas en la base de datos para reutilizarlas desde cualquier sesión.',
+    'Primero marca las variables que quieres guardar en la base de datos.',
+  ],
+};
+
+/** Muestra el espacio activo y marca su sección en el encabezado, con lo que hay en cada uno. */
+function pintarNavegacion() {
+  for (const vista of VISTAS) {
+    $(`#vista-${vista}`).hidden = estado.vista !== vista;
+    const boton = $(`#nav-${vista}`);
+    if (estado.vista === vista) boton.setAttribute('aria-current', 'page');
+    else boton.removeAttribute('aria-current');
+  }
+  for (const [selector, n] of [['#nav-cuenta-trabajo', estado.series.length], ['#nav-cuenta-matriz', estado.evaluaciones.length]]) {
+    const cuenta = $(selector);
+    cuenta.hidden = !n;
+    cuenta.textContent = String(n);
+  }
+}
+
+function pintarAcciones(n) {
+  for (const [selector, [conSeleccion, sinSeleccion]] of Object.entries(AYUDA_ACCIONES)) {
+    const boton = $(selector);
+    boton.setAttribute('aria-disabled', String(!n));
+    boton.dataset.ayuda = n ? conSeleccion : sinSeleccion;
+  }
+  $('#barra-rotulo').textContent = n ? `Con ${n} variable${n > 1 ? 's' : ''}` : 'Con lo seleccionado';
+}
+
 function pintarTrabajo() {
   const hay = estado.series.length > 0;
-  // El espacio de trabajo también se abre con una evaluación de viabilidad, que no necesita datos.
-  const hayTrabajo = hay || estado.evaluaciones.length > 0;
-  $('#vista-inicio').hidden = hayTrabajo;
-  $('#vista-trabajo').hidden = !hayTrabajo;
+  pintarNavegacion();
   $('#btn-mas-variables').hidden = !estado.paquetes.length;
-  // Quien entra solo a evaluar un indicador no necesita el buscador ni la leyenda de códigos.
+  // Quien entra solo a evaluar un indicador no necesita el buscador ni la leyenda de códigos,
+  // ni las acciones que operan sobre variables que todavía no existen.
   $('#buscar-serie').hidden = !hay;
   $('#leyenda-trabajo').hidden = !hay;
+  $('#btn-descargar').hidden = !hay;
+  $('.barra-seleccion').hidden = !hay;
   pintarEvaluaciones();
   const tabla = $('#tabla-trabajo');
   for (const tb of tabla.querySelectorAll('tbody')) tb.remove();
@@ -464,6 +618,7 @@ function pintarTrabajo() {
       hay ? 'Ninguna variable coincide con la búsqueda.' : 'Aún no hay variables. Carga un ZIP de datos abiertos del INEGI o captura información manualmente.'))));
   }
   const n = estado.seleccion.length;
+  pintarAcciones(n);
   // La casilla de cabecera actúa sobre lo que se está viendo, no sobre lo que el filtro oculta.
   const visiblesSeleccionadas = visibles.filter((s) => estado.seleccion.includes(s.id)).length;
   $('#check-todas').checked = visibles.length > 0 && visiblesSeleccionadas === visibles.length;
@@ -967,7 +1122,8 @@ function abrirEvaluacion(evaluacion = null) {
   $('#dlg-evaluacion').showModal();
 }
 
-for (const id of ['#btn-evaluar', '#btn-evaluar-otro', '#btn-evaluar-inicio']) {
+// Desde la portada se puede evaluar sin cargar nada: el cuestionario lleva a su propio espacio.
+for (const id of ['#btn-evaluar-otro', '#btn-evaluar-inicio']) {
   $(id).addEventListener('click', () => abrirEvaluacion());
 }
 formEvaluacion.addEventListener('change', actualizarPrevia);
@@ -992,14 +1148,22 @@ formEvaluacion.addEventListener('submit', (e) => {
   if (existente) Object.assign(existente, datos);
   else estado.evaluaciones.push({ id: nuevoId(), ...datos });
   guardarCache();
-  pintarTrabajo();
+  // El resultado vive en la matriz: al responder se cambia a ese espacio.
+  mostrarVista('matriz');
   $('#dlg-evaluacion').close();
   aviso(`${datos.nombre}: ${porcentajeViabilidad(datos.respuestas)}% de viabilidad (${puntajeTotal(datos.respuestas)} de ${PUNTAJE_MAXIMO} puntos).`, 'exito');
 });
 
 function pintarEvaluaciones() {
   const hay = estado.evaluaciones.length > 0;
-  $('#bloque-evaluacion').hidden = !hay;
+  // La matriz vacía no se esconde: explica qué pasa al responder el cuestionario.
+  $('#matriz-contenedor').hidden = !hay;
+  $('#leyenda-matriz').hidden = !hay;
+  $('#btn-descargar-evaluacion').hidden = !hay;
+  $('#btn-evaluar-otro-texto').textContent = hay ? 'Evaluar otro indicador' : 'Evaluar indicador';
+  $('#matriz-sub').textContent = hay
+    ? 'Cada renglón es un indicador; las diez columnas centrales registran la puntuación de cada criterio y la última, el porcentaje de viabilidad resultante.'
+    : 'Aún no has evaluado ningún indicador. Pulsa «Evaluar indicador», responde los diez criterios de la metodología de viabilidad y la matriz se llena sola; no hace falta cargar ningún archivo.';
   if (!hay) return;
   $('#encabezado-matriz').replaceChildren(
     ...encabezadoMatriz((c) => `${c.nombre}: ${c.pregunta}`),
@@ -1048,6 +1212,7 @@ async function abrirMapa(serie) {
   $('#mapa-componente').replaceChildren(...componentes.map((c) => el('option', { value: c }, etiquetas[c] ?? c)));
   $('#mapa-categoria').replaceChildren(...categorias.map((c) => el('option', { value: c }, c || '(sin categoría)')));
   $('#mapa-categoria-etiqueta').hidden = categorias.length < 2;
+  $('#mapa-con-titulo').value = 'si'; // cada mapa se abre con su encabezado puesto
   mapaActual = { serie, etiquetas };
   $('#dlg-mapa').showModal();
   await redibujarMapa();
@@ -1059,14 +1224,21 @@ async function redibujarMapa() {
   const cat = $('#mapa-categoria').value;
   const valores = new Map(serie.filas.filter((f) => (f.categoria ?? '') === cat && ENTIDADES[f.clave]).map((f) => [f.clave, f[comp]]));
   const subtitulo = [mapaActual.etiquetas[comp] ?? comp, cat, serie.anio].filter(Boolean).join(' · ');
-  mapaActual.svg = await dibujarMapa($('#mapa'), { titulo: serie.nombre, subtitulo, fuente: serie.fuente ?? '', valores });
+  // Lo que se ve es lo que se descarga: el encabezado se quita del propio dibujo, no al exportar.
+  mapaActual.conTitulo = $('#mapa-con-titulo').value !== 'no';
+  mapaActual.svg = await dibujarMapa($('#mapa'), {
+    titulo: serie.nombre, subtitulo, fuente: serie.fuente ?? '', valores, conTitulo: mapaActual.conTitulo,
+  });
 }
 $('#mapa-componente').addEventListener('change', redibujarMapa);
 $('#mapa-categoria').addEventListener('change', redibujarMapa);
-$('#btn-mapa-svg').addEventListener('click', () => descargar(nombreArchivo('mapa', 'svg'), svgComoTexto(mapaActual.svg), 'image/svg+xml'));
+$('#mapa-con-titulo').addEventListener('change', redibujarMapa);
+/** El nombre del archivo distingue las dos versiones: suelen descargarse las dos. */
+const nombreMapa = (ext) => nombreArchivo(mapaActual.conTitulo ? 'mapa' : 'mapa-sin-titulo', ext);
+$('#btn-mapa-svg').addEventListener('click', () => descargar(nombreMapa('svg'), svgComoTexto(mapaActual.svg), 'image/svg+xml'));
 $('#btn-mapa-png').addEventListener('click', async () => {
   try {
-    descargar(nombreArchivo('mapa', 'png'), await svgComoPng(mapaActual.svg));
+    descargar(nombreMapa('png'), await svgComoPng(mapaActual.svg));
   } catch (err) {
     aviso(err.message, 'error');
   }
@@ -1170,14 +1342,21 @@ function cerrarGlobos(excepto = null) {
   }
 }
 
-for (const t of document.querySelectorAll('.termino')) {
-  // El globo del término se muestra con el ratón, con el teclado y al tocarlo.
+// Cualquier elemento con `data-ayuda` explica para qué sirve al pasar el ratón o al enfocarlo con
+// el teclado: los términos del oficio (.termino) y los botones de la barra de trabajo, cuyo texto
+// no alcanza a decir de qué depende cada acción. El texto puede cambiar (pintarAcciones), así que
+// se lee al mostrarlo, no al registrar el manejador.
+for (const t of document.querySelectorAll('[data-ayuda]')) {
   const mostrar = () => {
+    if (!t.dataset.ayuda) return;
     const r = t.getBoundingClientRect();
     mostrarTooltip(t.dataset.ayuda, r.left - 14, r.top);
   };
-  for (const evento of ['pointerenter', 'focus', 'click']) t.addEventListener(evento, mostrar);
+  for (const evento of ['pointerenter', 'focus']) t.addEventListener(evento, mostrar);
   for (const evento of ['pointerleave', 'blur']) t.addEventListener(evento, ocultarTooltip);
+  // Un término es solo texto: al tocarlo se muestra su definición. Un botón, en cambio, actúa;
+  // su globo estorbaría encima del diálogo que acaba de abrir.
+  t.addEventListener('click', t.classList.contains('termino') ? mostrar : ocultarTooltip);
 }
 
 document.addEventListener('click', (e) => {
@@ -1203,6 +1382,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   const abierto = $('.globo-boton[aria-expanded="true"]');
   if (!abierto) return;
+  // Dentro de un diálogo, Esc cierra primero el globo y no el diálogo entero: se cancela el
+  // cierre nativo para que una duda resuelta no cueste perder el mapa que se estaba mirando.
+  e.preventDefault();
   cerrarGlobos();
   abierto.focus();
 });
@@ -1211,7 +1393,7 @@ document.addEventListener('keydown', (e) => {
 // Inicio
 // ---------------------------------------------------------------------------
 for (const b of document.querySelectorAll('[data-cerrar]')) b.addEventListener('click', () => b.closest('dialog').close());
-for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', ocultarTooltip);
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', () => { ocultarTooltip(); cerrarGlobos(); });
 vigilarDialogos();
 
 construirCuestionario();

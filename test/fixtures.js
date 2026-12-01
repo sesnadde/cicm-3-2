@@ -11,10 +11,12 @@ export function paqueteEstatal({ prefijo = '', codificar = strToU8, separador = 
     'metadatos/metadatos_cnge_2025.txt': 'Identifier: MEX-INEGI.40.1200.03-CNGE-2025\r\n\r\nTitle: Censo Nacional de Gobiernos Estatales 2025\r\n',
     'catalogos/cve_ent_cnge2025.csv': 'cvegeo,cve_ent,nom_ent\n01,01,Aguascalientes\n02,02,Baja California\n09,09,Ciudad de México\n',
     'catalogos/tramitse_r_cnge2025.csv': 'tramitse_r,descrip\n1,Pago de impuestos\n2,"Licencia de construcción, obra"\n',
+    'catalogos/sexo_cnge2025.csv': 'sexo,descrip\n1,Hombre\n2,Mujer\n',
     'conjunto_de_datos/0_indice_cnge2025.csv':
       'ARCHIVO,CONTENIDO\n' +
       'm1s1p9,"Personal adscrito a las instituciones de la Administración Pública, según régimen de contratación y sexo, al cierre del año 2024."\n' +
       'm1s2p1,"Solicitudes recibidas de trámites, según tipo de trámite, durante el año 2024."\n' +
+      'm1s5p5cp2,"Personas titulares de los órganos internos de control, según características, al cierre del año 2024."\n' +
       'm9s9p9,"Tabla del índice sin archivos"\n',
     'diccionario_de_datos/diccionario_de_datos_m1s1p9_cnge2025.csv':
       DIC +
@@ -51,6 +53,15 @@ export function paqueteEstatal({ prefijo = '', codificar = strToU8, separador = 
       `esturett,Solicitudes recibidas - Total,${CONTEO}\n`,
     'conjunto_de_datos/m1s2p1_cnge2025.csv':
       'cvegeo,cve_ent,tramitse_r,medpre1,esturett\n01,01,1,1,100\n01,01,2,,50\n02,02,1,1,NSS\n02,02,2,NA,NA\n',
+    // Como m1s5p5cp2 real: el sexo no son columnas de la tabla, sino una dimensión en filas.
+    'diccionario_de_datos/diccionario_de_datos_m1s5p5cp2_cnge2025.csv':
+      DIC +
+      'cvegeo,Clave geoestadística concatenada,SECC V. 5,Carácter,2,01 al 99\n' +
+      'cve_ent,Clave del AGEE,SECC V. 5,Carácter,2,01 al 99\n' +
+      'sexo,Sexo,SECC V. 5,Numérico,1,1 al 2\n' +
+      `ingbrut,Ingresos brutos mensuales (pesos) - Total,${CONTEO}\n`,
+    'conjunto_de_datos/m1s5p5cp2_cnge2025.csv':
+      'cvegeo,cve_ent,sexo,ingbrut\n01,01,1,1218883\n01,01,2,632817\n02,02,1,NSS\n02,02,2,500\n09,09,1,700\n',
   };
   return zipSync(Object.fromEntries(Object.entries(a).map(([k, v]) => [(prefijo + k).replaceAll('/', separador), codificar(v)])));
 }

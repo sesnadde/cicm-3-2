@@ -12,19 +12,24 @@ procesan **en el navegador**: no se suben al servidor. Se admiten dos formatos:
   columnas** (Sí, No, Mucha confianza…), estimadas con el factor de expansión que publica el
   INEGI, igual que Hombres y Mujeres lo son de una variable de censo.
 
-- **Perfil usuario** (público): carga ZIP, selecciona variables (con desagregación opcional),
-  crea tablas e indicadores, ve mapas y descarga CSV/Excel/SVG/PNG. Todo queda en una caché
-  temporal de la pestaña.
-- **Evaluar indicador**: cuestionario de los diez criterios de la metodología de viabilidad
-  (Sí / Parcialmente / No) que llena sola la matriz de evaluación y calcula el porcentaje de
-  viabilidad. No necesita cargar ningún archivo.
+El portal tiene **tres espacios**, cada uno con su sección en el encabezado (la sección activa se
+marca y lleva la cuenta de lo que contiene; al recargar se vuelve a la última que se usó):
+
+- **Inicio**: qué es el portal, los tres pasos y la zona de carga del ZIP.
+- **Variables** (el espacio de trabajo): carga ZIP, selecciona variables (con desagregación
+  opcional en filas o en columnas), crea tablas e indicadores, ve mapas y descarga
+  CSV/Excel/SVG/PNG. Todo queda en una caché temporal de la pestaña.
+- **Matriz de evaluación**: cuestionario de los diez criterios de la metodología de viabilidad
+  (Sí / Parcialmente / No) que llena sola la matriz y calcula el porcentaje de viabilidad. No
+  necesita cargar ningún archivo; si hay un indicador seleccionado en «Variables», el
+  cuestionario llega con su nombre, año y fórmula.
 - **Perfil administrador**: lo mismo y, además, guarda y elimina series en la base de datos
   (Supabase). Las series guardadas se pueden consultar y reutilizar desde el portal.
 
 Documentación técnica:
 - [docs/analisis-inegi.md](docs/analisis-inegi.md): estructura de los ZIP, patrones, trampas y verificación.
 - [docs/metodologia-viabilidad.md](docs/metodologia-viabilidad.md): los diez criterios, la escala,
-  el puntaje y cómo se aplican en la sección «Evaluar indicador».
+  el puntaje y cómo se aplican en la sección «Matriz de evaluación».
 - [docs/arquitectura.md](docs/arquitectura.md): arquitectura, decisiones, supuestos, seguridad y
   revisión crítica del prototipo anterior.
 
@@ -121,17 +126,38 @@ En plataformas *serverless* el límite por envío lo fija la plataforma (en Netl
 
 1. Descarga de [inegi.org.mx/datosabiertos](https://www.inegi.org.mx/datosabiertos/) el ZIP en CSV
    de un censo de gobierno y arrástralo al recuadro (puedes cargar varios).
-2. Selecciona variables. Cada tabla puede **desagregarse** por una columna de catálogo (tipo de
-   trámite, pueblo indígena, institución…). "Número de registros" sirve para preguntas Sí/No.
+2. Selecciona variables. Cada tabla puede **desagregarse** por una columna de catálogo (sexo, tipo
+   de trámite, pueblo indígena, institución…), **en filas** o **en columnas**:
+   - **En filas** (como hasta ahora): una fila por unidad y categoría (Aguascalientes · Hombre,
+     Aguascalientes · Mujer…). Cada fila se calcula por separado, así que un indicador no puede
+     comparar dos categorías entre sí.
+   - **En columnas**: una sola fila por unidad y una columna por categoría. Es lo que permite
+     indicadores *por* categoría (`A.mujeres / A.total * 100`), mapas de una categoría y
+     comparaciones dentro de la misma entidad. Si las categorías son los sexos (Hombre, Mujer,
+     No especificado), quedan en las columnas clásicas `hombres`, `mujeres` y `no_especificado`,
+     igual que en las tablas donde el censo ya publica el sexo en columnas; si no, cada categoría
+     estrena su propia columna. Cuando la variable ya traía columnas propias (categorías de la
+     tabla o respuestas de la encuesta) se cruzan ambas (`Hombre – Confianza`), hasta 60 columnas.
+     La columna **Total** sigue siendo la de todos los registros de la unidad, no una suma de
+     categorías: los códigos del INEGI y las sumas parciales se resuelven igual que sin desagregar.
+
+   "Número de registros" sirve para preguntas Sí/No.
 3. En el espacio de trabajo cada tarjeta muestra el **total agregado** (suma de todas sus
    observaciones) y sus columnas (hombres y mujeres, o las categorías de la tabla); «Ver valores»
    despliega el detalle.
-   Acciones: **Crear tabla** (formato ancho), **Crear indicador** (se calcula sobre los totales;
+   La barra separa lo que siempre se puede hacer —**Agregar datos** (menú: cargar otro ZIP, traer
+   más variables de los paquetes abiertos o capturar cifras a mano, p. ej. población para tasas)
+   y **Descargar**— de lo que opera sobre las variables marcadas con sus casillas, que queda
+   apagado hasta que seleccionas alguna. El «?» del título y los globos de cada botón explican
+   qué hace cada cosa y qué falta para poder usarla.
+   Acciones sobre la selección: **Crear tabla** (formato ancho), **Crear indicador** (se calcula sobre los totales;
    fórmulas con `+ - * / ^`, `redondear`, `raiz`, `ln`, `log`, `abs` y las columnas de cada
    variable (`A.total`, `A.mujeres`, `A.si`, `A.amonestacion_publica`…, según la variable);
    con variables estatales puede calcularse también por entidad, donde
-   además funcionan `suma`, `promedio`, `min` y `max`), **Mapa** (variables estatales),
-   **Descargar** (Excel o CSV) y **Agregar información manualmente** (p. ej. población para tasas).
+   además funcionan `suma`, `promedio`, `min` y `max`), **Mapa** (variables estatales; se baja en
+   SVG o PNG, **con o sin título**: sin él se quitan título, subtítulo y la banda que ocupan, para
+   pegarlo en un documento que ya los lleva, y la línea de la fuente se conserva) y, con
+   sesión de administración, **Guardar en base de datos**.
 4. Códigos del INEGI que se conservan: NA (no aplica), NSS (no cuenta con elementos para
    responder), ND (no disponible), NP (no publicable). `*` = suma parcial (se omitieron registros
    NSS/ND/NP); `—` = la fuente no trae ese dato.
