@@ -8,7 +8,7 @@ import { Paquete } from '../public/js/core/paquete.js';
 import { claveEntidad } from '../public/js/core/entidades.js';
 import { interpretarManual } from '../public/js/core/manual.js';
 import { calcularIndicador } from '../public/js/core/indicadores.js';
-import { celda, paqueteEstatal, paqueteFederal } from './fixtures.js';
+import { celda, paqueteEstatal, paqueteEstatal2024, paqueteFederal } from './fixtures.js';
 
 test('parseCsv: comillas, comillas escapadas, CRLF, BOM y líneas vacías', () => {
   const t = '﻿a,b,c\r\n1,"x, y","di ""hola"""\r\n\r\n2,,\n3,"multi\nlínea",z';
@@ -33,6 +33,30 @@ test('estructura CNGE: metadatos, tablas, nivel, periodo y advertencia por tabla
   assert.equal(t.periodo, '2024');
   assert.deepEqual(t.unidad, { tipo: 'estado', columna: 'cve_ent' });
   assert.deepEqual(t.dimensiones.map((d) => d.columna), ['nombre1']);
+});
+
+test('la clave de entidad se reconoce aunque no se llame cve_ent (CNGE hasta 2024)', () => {
+  const p = new Paquete(paqueteEstatal2024(), unzipSync);
+  const e = p.estructura;
+  assert.equal(e.censo, 'CNGE');
+  assert.equal(e.anio, 2024);
+  assert.equal(e.tipo, 'censo');
+  const t = e.tablas[0];
+  // La edición anterior se leía como federal: sin unidad estatal no había mapa ni agregación
+  // por entidad en ninguna de sus 215 tablas.
+  assert.equal(t.nivel, 'Estatal');
+  assert.deepEqual(t.unidad, { tipo: 'estado', columna: 'entidad_a' });
+  // `entidad_a` es la unidad, así que no se ofrece además como desagregación.
+  assert.ok(!t.dimensiones.some((d) => d.columna === 'entidad_a'));
+
+  const [s] = p.calcular('m1s1p8', [t.variables.find((v) => v.columnas.total).id]);
+  // Las claves se normalizan a dos dígitos (01, 14) como en las ediciones nuevas, y el nombre
+  // de la entidad sale del catálogo `entidad_a`, no de `cve_ent`.
+  assert.deepEqual(s.filas.map((f) => f.clave), ['01', '14']);
+  assert.equal(s.filas[0].unidad, 'Aguascalientes');
+  assert.deepEqual([s.filas[0].total.v, s.filas[0].hombres.v, s.filas[0].mujeres.v], [135, 78, 57]);
+  // La fila "TOTAL" de Jalisco no se suma dos veces.
+  assert.deepEqual([s.filas[1].unidad, s.filas[1].total.v], ['Jalisco', 500]);
 });
 
 test('las categorías de una tabla son columnas de una variable, una por sexo', () => {

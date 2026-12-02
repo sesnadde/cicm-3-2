@@ -55,7 +55,7 @@ test('detecta las carpetas de sección y no confunde un censo con una encuesta',
   // Un paquete de censo se sigue leyendo como censo aunque venga dentro de una carpeta.
   const censo = new Paquete(paqueteEstatal({ prefijo: 'descarga/' }), unzipSync);
   assert.equal(censo.estructura.censo, 'CNGE');
-  assert.equal(censo.estructura.tipo, undefined);
+  assert.equal(censo.estructura.tipo, 'censo');
 });
 
 test('estructura de microdatos: secciones, metadatos, factores y columnas de control', () => {

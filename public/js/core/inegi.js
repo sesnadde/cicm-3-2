@@ -2,6 +2,7 @@
 // Los patrones en que se basa están documentados en docs/analisis-inegi.md.
 import { parseCsv } from './csv.js';
 import { claveComponente, ETIQUETAS_BASE, MAX_COLUMNAS, SEXOS } from './columnas.js';
+import { claveEntidad, ENTIDADES } from './entidades.js';
 import { resumirEtiquetas } from './texto.js';
 
 export class ErrorPaquete extends Error {}
@@ -246,11 +247,43 @@ export function leerMetadatos(texto) {
   return { identificador: campo('Identifier'), titulo: campo('Title')?.replace(/\.\s*$/, '') };
 }
 
+/** Claves que un catálogo tiene que reconocer para ser el de las 32 entidades federativas. */
+const MINIMO_ENTIDADES = 30;
+
+/** ¿El catálogo de esta columna es el de las entidades federativas (01 Aguascalientes…)? */
+function esCatalogoDeEntidades(mapa) {
+  if (!mapa) return false;
+  let aciertos = 0;
+  for (const [cve, etiqueta] of Object.entries(mapa)) {
+    const k = String(cve).padStart(2, '0');
+    if (ENTIDADES[k] && claveEntidad(etiqueta) === k) aciertos++;
+  }
+  return aciertos >= MINIMO_ENTIDADES;
+}
+
+/**
+ * Columna que identifica a la entidad federativa, o null si la tabla no es estatal.
+ *
+ * El INEGI renombró esa columna entre ediciones del censo estatal: hasta el CNGE 2024 era
+ * `entidad_a` (clave numérica 1–32 con su propio catálogo) y desde 2025 es `cve_ent`. Buscar
+ * solo `cve_ent` dejaba la edición anterior sin unidad de análisis: se leía como si fuera
+ * federal, sin mapa ni agregación por entidad. Por eso, si no está `cve_ent`, se acepta
+ * cualquier columna cuyo catálogo sea el de las 32 entidades, sea cual sea su nombre.
+ * `cvegeo` queda fuera: en 2025 trae las mismas claves y duplicaría a `cve_ent`.
+ */
+function columnaDeEntidad(columnas, catalogos) {
+  const nombres = columnas.map((c) => c.columna);
+  if (nombres.includes('cve_ent')) return 'cve_ent';
+  const candidatas = nombres.filter((n) => n !== 'cvegeo' && esCatalogoDeEntidades(catalogos[n]));
+  return candidatas.find((n) => /^entidad/i.test(n)) ?? candidatas[0] ?? null;
+}
+
 function describirTabla({ clave, contenido, rutaDatos, columnas, catalogos }) {
   const nombres = new Set(columnas.map((c) => c.columna));
   const colInst = columnas.find((c) => c.columna.startsWith('instadmi_') && catalogos[c.columna]);
-  const unidad = nombres.has('cve_ent')
-    ? { tipo: 'estado', columna: 'cve_ent' }
+  const colEnt = columnaDeEntidad(columnas, catalogos);
+  const unidad = colEnt
+    ? { tipo: 'estado', columna: colEnt }
     : colInst ? { tipo: 'institucion', columna: colInst.columna } : { tipo: 'nacional', columna: null };
   const dimensiones = columnas
     .filter((c) => !['cve_ent', 'cvegeo', unidad.columna].includes(c.columna))
@@ -332,6 +365,9 @@ export function leerEstructura(rutas, leerVarias) {
   const meta = leerMetadatos(rutaMeta && base[rutaMeta]);
   return {
     censo: censo.toUpperCase(),
+    // Las dos estructuras que el portal sabe leer se nombran igual (`tipo`), para que la
+    // interfaz y la validación no tengan que deducir el formato de la ausencia del campo.
+    tipo: 'censo',
     unidadDeAnalisis: 'Tabla',
     anio,
     titulo: meta.titulo ?? `${censo.toUpperCase()} ${anio}`,

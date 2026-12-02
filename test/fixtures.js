@@ -66,6 +66,43 @@ export function paqueteEstatal({ prefijo = '', codificar = strToU8, separador = 
   return zipSync(Object.fromEntries(Object.entries(a).map(([k, v]) => [(prefijo + k).replaceAll('/', separador), codificar(v)])));
 }
 
+/**
+ * CNGE de una edición anterior a 2025: la clave de entidad se llamaba `entidad_a` (numérica,
+ * 1–32, con su propio catálogo) y venía acompañada de `enticve1` (la misma clave como texto).
+ * Hay que reconocerla igual que `cve_ent` o la edición entera se lee como si fuera federal.
+ */
+export function paqueteEstatal2024() {
+  const entidades = [
+    'Aguascalientes', 'Baja California', 'Baja California Sur', 'Campeche', 'Coahuila de Zaragoza',
+    'Colima', 'Chiapas', 'Chihuahua', 'Ciudad de México', 'Durango', 'Guanajuato', 'Guerrero',
+    'Hidalgo', 'Jalisco', 'México', 'Michoacán de Ocampo', 'Morelos', 'Nayarit', 'Nuevo León',
+    'Oaxaca', 'Puebla', 'Querétaro', 'Quintana Roo', 'San Luis Potosí', 'Sinaloa', 'Sonora',
+    'Tabasco', 'Tamaulipas', 'Tlaxcala', 'Veracruz de Ignacio de la Llave', 'Yucatán', 'Zacatecas',
+  ];
+  const a = {
+    'metadatos/metadatos_cnge_2024.txt': 'Identifier: MEX-INEGI.40.1200.03-CNGE-2024\n\nTitle: Censo Nacional de Gobiernos Estatales 2024\n',
+    'catalogos/entidad_a_cnge2024.csv':
+      'entidad_a,descrip\n' + entidades.map((n, i) => `${i + 1},${n}`).join('\n') + '\n99,No especificado\n',
+    'catalogos/sexo_i_cnge2024.csv': 'sexo_i,descrip\n1,Hombre\n2,Mujer\n',
+    'conjunto_de_datos/0_indice_cnge2024.csv':
+      'ARCHIVO,CONTENIDO\nm1s1p8,"Personal adscrito a las instituciones, según sexo, al cierre del año 2023."\n',
+    'diccionario_de_datos/diccionario_de_datos_m1s1p8_cnge2024.csv':
+      DIC +
+      'entidad_a,Entidad federativa,SECC I. 8,Numérico,2,1 al 99\n' +
+      'enticve1,Entidad,SECC I. 8,Carácter,2500,\n' +
+      'numeral,Identificador,SECC I. 8,Carácter,4,0-5000\n' +
+      'nombre1,Nombre de las instituciones,SECC I. 8,Carácter,2500,\n' +
+      `edanitt,Total,${CONTEO}\nedani1,Total - Hombres,${CONTEO}\nedani2,Total - Mujeres,${CONTEO}\n`,
+    'conjunto_de_datos/m1s1p8_cnge2024.csv':
+      'entidad_a,enticve1,numeral,nombre1,edanitt,edani1,edani2\n' +
+      '1,01,1,DESPACHO,113,65,48\n' +
+      '1,01,2,SECRETARIA,22,13,9\n' +
+      '14,14,1,DESPACHO,500,240,260\n' +
+      '14,14,2,TOTAL,500,240,260\n', // fila TOTAL: no debe duplicar la suma
+  };
+  return zipSync(Object.fromEntries(Object.entries(a).map(([k, v]) => [k, strToU8(v)])));
+}
+
 /** CNGF (federal): una tabla por institución y otra sin clave de unidad. */
 export function paqueteFederal() {
   const a = {

@@ -27,6 +27,8 @@
   --sombra-md: 0 1px 2px rgb(25 27 31 / 0.04), 0 8px 24px -8px rgb(25 27 31 / 0.12);
   --sombra: 0 0 0 1px rgb(25 27 31 / 0.05), 0 24px 64px -16px rgb(25 27 31 / 0.32);
   --anillo: 0 0 0 4px rgb(200 16 69 / 0.14);
+  /* Iconos que se pintan como máscara sobre `currentColor` (así heredan el color del botón). */
+  --icono-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E");
   --fuente: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
   --fuente-titulos: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
@@ -123,18 +125,88 @@ code { background: #f1f2f4; padding: 1px 6px; border-radius: 6px; font-family: v
   font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--tenue-2); margin: 0 0 16px;
 }
-/* Los selectores van a hijos directos: el <li> es el ancla de su globo de ayuda y no debe
-   compartir el círculo ni el contador «paso» con las listas que el globo lleva dentro. */
-.instrucciones { list-style: none; counter-reset: paso; margin: 0 0 32px; padding: 0; max-width: 560px; }
-.instrucciones > li { counter-increment: paso; position: relative; padding: 3px 0 22px 46px; color: #3e4146; }
-.instrucciones > li:last-child { padding-bottom: 0; }
-.instrucciones > li::before {
-  content: counter(paso); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--superficie); border: 1px solid var(--linea); box-shadow: var(--sombra-sm);
-  color: var(--carmesi); font-size: 0.8rem; font-weight: 700;
+/* Embudo de fuente: una pregunta a la vez, con el camino recorrido siempre a la vista y
+   reversible. Las tarjetas son del ancho de la columna para que la decisión se lea de un
+   golpe, no se comparen etiquetas sueltas. */
+.embudo { max-width: 580px; }
+/* El camino recorrido se lee como una línea de texto, no como botones: lo que importa es la
+   respuesta que se dio, y cada tramo se subraya al señalarlo para decir que se puede rehacer.
+   La regla inferior lo separa de la ficha y lo ata a ella, en vez de dejarlo flotando. */
+.migas {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 0 0 20px; padding: 0 0 10px; border-bottom: 1px solid var(--linea); font-size: 0.86rem;
 }
-.instrucciones > li:not(:last-child)::after { content: ""; position: absolute; left: 14px; top: 34px; bottom: 6px; width: 1px; background: var(--linea); }
-.instrucciones strong { color: var(--tinta); }
+.migas-rotulo { color: var(--tenue-2); font-size: 0.74rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.miga {
+  padding: 0; background: none; border: 0; border-bottom: 1px solid transparent;
+  color: var(--tenue); font: inherit; font-size: 0.9rem; font-weight: 500; cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.miga:hover { color: var(--carmesi); border-bottom-color: var(--carmesi); }
+.miga-sep { color: var(--borde-hover); }
+/* La ✕ deshace la elección entera: sin ella, el camino parece un rótulo y no una decisión
+   reversible. Va al final de la línea, separada de los tramos que rehacen un solo paso. */
+.miga-cerrar {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; margin-left: 2px;
+  background: transparent; border: 0; border-radius: 50%; color: var(--tenue-2); cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.miga-cerrar::before {
+  content: ""; width: 12px; height: 12px; background: currentColor;
+  -webkit-mask: var(--icono-x) center / contain no-repeat; mask: var(--icono-x) center / contain no-repeat;
+}
+.miga-cerrar:hover { background: var(--tinte); color: var(--carmesi); }
+.paso-embudo { margin: 0 0 26px; }
+.opciones-fuente { display: grid; gap: 12px; }
+.opcion-fuente {
+  display: grid; gap: 3px; text-align: left; padding: 16px 48px 16px 18px; cursor: pointer;
+  background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio); box-shadow: var(--sombra-sm);
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+  position: relative;
+}
+.opcion-fuente::after {
+  content: ""; position: absolute; right: 18px; top: 50%; width: 9px; height: 9px; margin-top: -5px;
+  border-right: 2px solid var(--borde-hover); border-top: 2px solid var(--borde-hover); transform: rotate(45deg);
+  transition: border-color 0.15s;
+}
+.opcion-fuente:hover { border-color: var(--carmesi); box-shadow: var(--sombra-md); transform: translateY(-1px); }
+.opcion-fuente:hover::after { border-color: var(--carmesi); }
+.opcion-titulo { font-family: var(--fuente-titulos); font-size: 1.05rem; font-weight: 650; letter-spacing: -0.01em; color: var(--tinta); }
+.opcion-resumen { color: var(--tenue); font-size: 0.89rem; line-height: 1.45; }
+.opcion-meta { margin-top: 4px; color: var(--tenue-2); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.02em; }
+.embudo-pie { margin: 14px 0 0; font-size: 0.86rem; }
+
+/* Ficha de la fuente elegida: qué mide, cómo se procesa y qué permite. Es la respuesta a
+   «¿puedo hacer esto con este instrumento?» antes de cargar el archivo. */
+.ficha-fuente { animation: aparecer 0.16s ease-out; }
+.ficha-cabecera { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+.ficha-siglas {
+  padding: 3px 10px; border-radius: 7px; background: var(--tinte); color: var(--vino);
+  font-size: 0.8rem; font-weight: 700; letter-spacing: 0.03em;
+}
+.ficha-titulo { font-family: var(--fuente-titulos); font-size: 1.22rem; font-weight: 650; letter-spacing: -0.015em; margin: 0; }
+.ficha-que { color: var(--tenue); margin: 0 0 18px; }
+.ficha-datos {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1px; margin: 0 0 26px;
+  background: var(--linea); border: 1px solid var(--linea); border-radius: var(--radio); overflow: hidden;
+}
+.ficha-datos > div { background: var(--superficie); padding: 11px 14px; }
+.ficha-datos dt { color: var(--tenue-2); font-size: 0.74rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.ficha-datos dd { margin: 3px 0 0; font-size: 0.88rem; font-weight: 500; }
+.ficha-descarga { position: relative; margin: 0 0 24px; color: #3e4146; }
+.ficha-descarga em { color: var(--tinta); font-style: normal; font-weight: 600; }
+.globo.globo-ruta { left: 0; right: auto; width: min(520px, calc(100vw - 32px)); }
+.ficha-limites { margin: 0; padding: 0; list-style: none; color: #3e4146; font-size: 0.89rem; }
+.ficha-limites li { position: relative; padding: 0 0 9px 20px; }
+.ficha-limites li::before {
+  content: ""; position: absolute; left: 3px; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--arena);
+}
+.ficha-nota, .ficha-abiertos { margin: 14px 0 0; color: var(--tenue); font-size: 0.86rem; }
+
+/* Fuente activa en el espacio de trabajo: lo que se cargue se comprueba contra ella. Se escribe
+   como el camino de la portada —texto, no pastilla— para que se lean como lo mismo. */
+.fuente-activa { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-left: auto; font-size: 0.85rem; }
+.fuente-activa-texto { color: var(--tenue); border-left: 2px solid var(--arena); padding-left: 10px; }
 
 .zona-carga {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
@@ -146,6 +218,13 @@ code { background: #f1f2f4; padding: 1px 6px; border-radius: 6px; font-family: v
 .zona-carga:hover { border-color: var(--carmesi); }
 .zona-carga:focus-within { outline: 2px solid var(--carmesi); outline-offset: 4px; }
 .zona-carga.activa { background: var(--tinte); border-color: var(--carmesi); border-style: solid; transform: scale(1.01); }
+/* Sin fuente elegida la zona no acepta nada: se ve apagada y dice qué falta, en vez de
+   parecer disponible y no hacer nada al pulsarla. */
+.zona-carga.bloqueada { background: var(--superficie-2); box-shadow: none; cursor: default; }
+.zona-carga.bloqueada:hover { border-color: #c9ccd0; }
+.zona-carga.bloqueada .zona-icono { background: #eff0f2; color: var(--tenue-2); }
+.zona-carga.bloqueada:hover .zona-icono { transform: none; }
+.zona-carga.bloqueada .zona-texto { color: var(--tenue); }
 .zona-icono {
   display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 18px; border-radius: 18px;
   background: var(--tinte); color: var(--carmesi); transition: transform 0.2s;
@@ -279,6 +358,8 @@ button { font: inherit; }
 .etiqueta-tipo.indicador { color: var(--verde); }
 .etiqueta-tipo.manual { color: var(--oro-texto); }
 .etiqueta-tipo.guardada { color: var(--vino); }
+/* Las siglas de la fuente van en gris: no son un estado de la serie, son de dónde salió. */
+.etiqueta-tipo.fuente { color: var(--tenue-2); font-weight: 700; letter-spacing: 0.03em; font-size: 0.72rem; }
 #tabla-trabajo .fila-valor td { background: var(--superficie-2); font-size: 0.86rem; padding-top: 7px; padding-bottom: 7px; }
 .fila-valor:hover td, #tabla-trabajo .fila-valor:hover td { background: #f2f2f4; }
 .fila-valor .categoria { color: var(--tenue); }
@@ -510,15 +591,17 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
   *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; }
 }
 
-/* En una columna, la zona de carga va antes de los pasos: primero la acción, luego la ayuda.
+/* En una columna, el embudo va antes de la zona de carga: la zona está bloqueada hasta que se
+   elige la fuente, así que ponerla primero sería ofrecer lo que todavía no se puede usar.
    `display: contents` sube los hijos del texto al flex, así que el orden se fija ahí. */
 @media (max-width: 960px) {
   .inicio { display: flex; flex-direction: column; padding-top: 0; gap: 0; }
   .inicio-texto { display: contents; }
-  .inicio-texto > * { order: 2; }
+  .inicio-texto > * { order: 1; }
   .titulo-inicio, .entrada { order: 0; }
   .entrada { margin-bottom: 24px; }
-  .inicio-carga { order: 1; margin-bottom: 40px; }
+  .embudo { max-width: none; margin-bottom: 32px; }
+  .inicio-carga { order: 2; margin-bottom: 40px; }
   .zona-carga { min-height: 260px; }
 }
 
@@ -540,6 +623,9 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
 @media (max-width: 640px) {
   .principal { padding-top: 24px; }
   .marca-texto { display: none; }
+  /* La fuente activa pasa a su propia línea en vez de apretar el título. */
+  .trabajo-cabecera { flex-wrap: wrap; }
+  .fuente-activa { margin-left: 0; flex: 1 1 100%; }
   .barra-grupo { width: 100%; }
   .barra-grupo .boton-gris, .barra-grupo .boton-primario { flex: 1 1 auto; }
   /* Sin dos columnas, el rótulo encabeza su grupo en lugar de separarlo con una línea vertical. */
@@ -555,14 +641,6 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
 /* ---------------------------------------------------------------------------
    Evaluación de viabilidad: cuestionario de los diez criterios y matriz
    --------------------------------------------------------------------------- */
-
-/* Atajo de la pantalla de inicio: evaluar sin cargar ningún archivo */
-.atajo-evaluacion {
-  margin-top: 18px; padding: 18px 20px; background: var(--superficie);
-  border: 1px solid var(--linea); border-radius: 14px; box-shadow: var(--sombra-sm);
-}
-.titulo-atajo { font-family: var(--fuente-titulos); font-weight: 650; font-size: 1.02rem; margin: 0 0 6px; }
-.atajo-evaluacion p { margin: 0 0 12px; color: var(--tenue); font-size: 0.88rem; }
 
 /* Bloque de la matriz dentro del espacio de trabajo */
 

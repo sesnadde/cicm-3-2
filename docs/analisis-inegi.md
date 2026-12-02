@@ -1,19 +1,50 @@
 # Análisis de los paquetes de datos abiertos del INEGI
 
-Base empírica: 8 paquetes CSV de los censos de gobierno 2025 (CNGE: estatal; CNGF: federal),
-con 157 tablas y 445 variables detectadas. La prueba `test/paquetes-reales.test.js` vuelve a
-leer y calcular todas las tablas cuando los ZIP están disponibles en `../INEGI` o `INEGI_DIR`.
+Base empírica: **36 paquetes CSV** de los censos de gobierno, las dos últimas ediciones de cada
+uno (CNGE 2024 y 2025, estatal; CNGF 2024 y 2025, federal), más las dos últimas de la encuesta
+(ENCIG 2023 y 2025). La prueba `test/paquetes-reales.test.js` vuelve a leer y calcular todas sus
+tablas cuando los ZIP están en `Datos_Inegi/` (organizados por fuente y año), en `INEGI_DIR` o en
+`../INEGI`.
 
-| Paquete | Censo | Tablas |
+| Fuente | Ediciones | Paquetes (módulos) |
 |---|---|---|
-| `ctrl_interno_anticorr_cnge2025` | CNGE | 47 |
-| `ctrl_interno_anticorrup_cngf2025` | CNGF | 47 |
-| `profesionaliz_personal_cnge2025` / `_cngf2025` | CNGE / CNGF | 12 / 12 |
-| `programa_social_cnge2025` | CNGE | 9 |
-| `rec_huma_cnge2025` / `_cngf2025` | CNGE / CNGF | 16 / 18 |
-| `tramite_servicio_cnge2025` | CNGE | 4 |
+| CNGE (estatal) | 2024, 2025 | 18 + 18 |
+| CNGF (federal) | 2024, 2025 | 8 + 11 |
+| ENCIG (encuesta) | 2023, 2025 | 1 + 1 (la encuesta completa) |
 
-## 1. Estructura (idéntica en los 8 ZIP)
+## 0. Lo que cambia entre ediciones (y por qué el portal pregunta la fuente)
+
+Las ediciones de un mismo censo no son idénticas, así que el lector no puede depender de nombres
+de columna fijos:
+
+- **La clave de entidad se renombró.** Hasta el CNGE 2024 la columna es `entidad_a` (clave
+  numérica 1–32 con catálogo propio `catalogos/entidad_a_cnge2024.csv`), acompañada de `enticve1`
+  (la misma clave como texto, sin catálogo). Desde 2025 son `cve_ent` y `cvegeo`. Buscar solo
+  `cve_ent` dejaba **las 215 tablas del CNGE 2024 sin unidad de análisis**: se leían como si el
+  censo fuera federal, sin agregación por entidad, sin mapa y con la etiqueta de nivel
+  equivocada. Ahora, si no está `cve_ent`, se acepta cualquier columna **cuyo catálogo sea el de
+  las 32 entidades** (se comprueba contra `entidades.js`), sea cual sea su nombre; `cvegeo` queda
+  fuera porque duplicaría a `cve_ent`. La regla no produce falsos positivos: se revisaron los
+  catálogos de los 36 paquetes y ninguno del CNGF (ni 2024 ni 2025) es el de las 32 entidades,
+  así que el censo federal sigue leyéndose por institución. En el CNGF `enticve1` aparece en
+  cuatro tablas (ubicación de un archivo o un inmueble), pero es texto sin catálogo: no es la
+  unidad de la tabla.
+- **La numeración de tablas cambia.** El mismo módulo pasa de `m2s3p2` (CNGF 2024) a `m1s6p2`
+  (2025): las claves de tabla no sirven para comparar años, solo el contenido del índice.
+- **Un catálogo puede sustituir a un bloque de columnas.** En `evalua_prog_presup_polit_pub` el
+  CNGF 2024 publica **289 columnas de marca**, una por institución (`inadp1`…`inadp289`), donde el
+  de 2025 usa una columna de catálogo (`instadmi_j`) más `siaplica`. Como el tope de columnas de
+  una variable es 60, en 2024 esas marcas quedan como variables sueltas: de ahí que el mismo
+  módulo pase de 8 variables en 2025 a 297 en 2024. No es un error de lectura, es la fuente.
+- **El separador de rutas del ZIP cambia.** Los paquetes de 2024 guardan las entradas con `\`
+  (herramienta de compresión de Windows) y los de 2025 con `/`. `zip.js` normaliza las dos.
+
+Estas diferencias son la razón de que el portal pregunte **la fuente antes de cargar** (censo o
+encuesta; estatal o federal) y de que compruebe que el ZIP corresponda: el catálogo de fuentes
+vive en [`public/js/core/fuentes.js`](../public/js/core/fuentes.js) con la unidad de análisis, el
+formato y los límites de cada instrumento.
+
+## 1. Estructura (idéntica en los 36 ZIP de censo)
 
 ```
 readme.txt                                   descripción de las carpetas
@@ -54,12 +85,15 @@ Todas las columnas numéricas tienen catálogo con el mismo nombre (`catalogos/<
 
 | Patrón de columnas clave | Tablas | Unidad en el portal |
 |---|---|---|
-| `cvegeo, cve_ent[, numeral, nombre1]` | CNGE | entidad federativa (suma de instituciones) → **mapa** |
+| `cvegeo, cve_ent[, numeral, nombre1]` (2025) | CNGE | entidad federativa (suma de instituciones) → **mapa** |
+| `entidad_a, enticve1[, numeral, nombre1]` (hasta 2024) | CNGE | lo mismo: la columna se reconoce por su catálogo |
 | `instadmi_j` / `instadmi_k` / `instadmi_n` (catálogo de instituciones) | CNGF | institución federal |
 | sin clave de unidad (una fila o una fila por categoría) | CNGF | "Total federal" |
 
-`cve_ent` usa claves 01–32 más 34 (No identificado) y 99 (No especificado); el mapa solo
-dibuja 01–32. Otras columnas de catálogo (`autoinst_y`, `tramitse_r`, `puebindi_c`, `rnspni1`…) son
+La clave de entidad se normaliza a dos dígitos, venga como `01` (texto, 2025) o como `1`
+(numérico, `entidad_a`), y el nombre de la entidad sale del catálogo de esa misma columna.
+`cve_ent` usa claves 01–32 más 34 (No identificado) y 99 (No especificado); `entidad_a` añade 99;
+el mapa solo dibuja 01–32. Otras columnas de catálogo (`autoinst_y`, `tramitse_r`, `puebindi_c`, `rnspni1`…) son
 **dimensiones** por las que se puede desagregar; `nombre1` (texto) también.
 
 **Desagregar en filas o en columnas.** No todas las tablas publican el sexo en columnas: en
@@ -152,15 +186,27 @@ Valores calculados por el portal y comparados con un cálculo independiente (Pyt
 | CNGE m1s5p24, sancionadas: Total / Hombres / Mujeres / No especificado | 7 024 / 3 965 / 2 688 / 371 |
 | CNGE m1s5p24, columna "Amonestación pública" de esas cuatro variables | 1 993 / 1 199 / 630 / 164 |
 
+Y en la edición 2024, la que dependía de reconocer `entidad_a` (81 filas de instituciones de
+Jalisco, sin contar la fila "TOTAL"):
+
+| Caso | Esperado |
+|---|---|
+| CNGE 2024 m1s1p8, Jalisco: total / hombres / mujeres | 157 304 / 64 227 / 93 077 |
+| CNGE 2024 m1s1p8: filas de la serie (las 32 entidades) | 32 |
+
 ---
 
 # Microdatos de encuesta (ENCIG)
 
-Base empírica: `conjunto_de_datos_encig2025_csv.zip` (28 MB comprimidos, 565 MB en CSV), del que
-el portal deriva **351 tablas** y **850 variables**. La prueba `test/paquetes-reales.test.js`
-lo vuelve a leer y calcular cuando el ZIP está en `INEGI_DIR`, en `../INEGI` o en la raíz del
-repositorio. El lector vive en [`public/js/core/encig.js`](../public/js/core/encig.js) y sirve
-para cualquier encuesta del INEGI con esta estructura, no solo para la ENCIG.
+Base empírica: las dos últimas ediciones, `conjunto_de_datos_encig2025_csv.zip` (28 MB
+comprimidos, 565 MB en CSV) → **351 tablas** y **850 variables**, y `encig2023_csv.zip` (25 MB) →
+**347 tablas** y **840 variables**. Las dos se leen con el mismo lector y sin advertencias: la
+ENCIG no cambió de estructura entre 2023 y 2025 (los nombres de carpeta sí: `01_sec1_a_3_4_5_8_9_10`
+en 2023 y `01_sec1_A_3_4_5_8_9_10` en 2025, y la detección no distingue mayúsculas).
+La prueba `test/paquetes-reales.test.js` las vuelve a leer y calcular cuando los ZIP están en
+`Datos_Inegi/`, en `INEGI_DIR`, en `../INEGI` o en la raíz del repositorio. El lector vive en
+[`public/js/core/encig.js`](../public/js/core/encig.js) y sirve para cualquier encuesta del INEGI
+con esta estructura, no solo para la ENCIG.
 
 ## 1. Estructura: un ZIP con varias carpetas
 
