@@ -10,7 +10,10 @@ quien usa el portal y el servidor queda reducido a servir archivos estáticos y 
 Navegador (perfil usuario y administrador)                 Servidor Node.js (Express)
 ┌──────────────────────────────────────────────┐            ┌──────────────────────────────┐
 │ app.js (interfaz)                            │  estáticos │ public/ (HTML, CSS, JS, mapa) │
-│   ├─ procesador.js ──► Web Worker            │◄───────────│ /vendor/fflate.js             │
+│   ├─ core/fuentes.js (embudo: censo/encuesta,│◄───────────│ /vendor/fflate.js             │
+│   │        estatal/federal; límites de cada  │            │                              │
+│   │        instrumento)                      │            │                              │
+│   ├─ procesador.js ──► Web Worker            │            │                              │
 │   │     └─ core/: zip, csv, inegi, encig,    │            │                              │
 │   │              agregación                  │            │                              │
 │   ├─ core/indicadores.js, viabilidad.js,     │  JSON      │ /api/sesion  (Supabase Auth)  │
@@ -32,6 +35,7 @@ Navegador (perfil usuario y administrador)                 Servidor Node.js (Exp
 | Vocabulario de columnas | `public/js/core/columnas.js`, sin dependencias, lo importan los lectores, la agregación y `src/validacion.js` | Una clave de columna que el navegador sabe construir tiene que ser una que el servidor sepa guardar: con dos listas separadas, un desfase solo se nota como un 400 al guardar. La lista blanca del servidor sigue siendo suya; lo único compartido es el vocabulario. |
 | Memoria | El worker conserva solo el ZIP comprimido (≈1–30 MB por paquete) y descomprime cada tabla bajo demanda; caché LRU de 4 tablas parseadas; límite de 250 MB por sesión | Un censo descomprimido pesa hasta ~60 MB y una encuesta ~565 MB; mantenerlos enteros no es necesario. |
 | Columnas de una variable | Una serie declara su propio `desglose` ([{clave, etiqueta}]); sin él usa las clásicas (total, hombres, mujeres, no especificado) | Toda desagregación que la fuente trae en columnas se queda en columnas, no se parte en variables sueltas: las respuestas de una pregunta de encuesta (Sí, No…) y las categorías de una tabla de censo (tipo de sanción, rango de edad…), igual que hombres y mujeres. La clave de cada columna se puede escribir en una fórmula (`A.si`, `A.amonestacion_publica`). |
+| Elegir la fuente antes de cargar | Embudo de dos preguntas en la portada (¿censo o encuesta?, ¿estatal o federal?) sobre el catálogo `public/js/core/fuentes.js`; la zona de carga está bloqueada hasta que hay fuente y cada ZIP se comprueba contra ella (`revisarPaquete`) | Los tres instrumentos no son intercambiables: cambia la unidad de análisis (entidad, institución federal), el formato (conteos ya agregados o microdatos con factor de expansión) y, con ello, qué se puede calcular y si hay mapa. Deducirlo del archivo funciona para el lector, pero deja a quien no es especialista sin saber qué límites tiene lo que acaba de cargar —y sin aviso cuando trae el paquete equivocado—. Preguntarlo primero fija esos límites, permite escribir la ayuda en los términos de cada instrumento y convierte un error silencioso (procesar un censo federal esperando entidades) en una pregunta («este ZIP es del CNGF, ¿cambio de fuente?»). El catálogo es un solo módulo sin dependencias, así que la interfaz, la validación y las pruebas describen las fuentes igual. |
 | Tres espacios en vez de una sola pantalla | `estado.vista` (`inicio` \| `trabajo` \| `matriz`), con su sección en el encabezado y guardado en la caché de la pestaña | Procesar variables y evaluar la viabilidad de un indicador son tareas distintas que no se necesitan entre sí (la segunda ni siquiera requiere datos cargados). Mezclarlas en una pantalla obligaba a desplazarse entre dos tablas sin relación y llenaba la barra de botones de las dos. Cada acción lleva a su espacio (agregar variables → «Variables»; responder el cuestionario → «Matriz»), y las cuentas del encabezado dicen qué hay en el otro sin entrar. |
 | Desagregación en columnas | La misma dimensión puede pedirse en filas (una por unidad y categoría) o en columnas (`desagregarEn: 'columnas'`), y si las categorías son los sexos toman las columnas clásicas | Un indicador se calcula fila por fila: con el sexo en filas no hay forma de escribir una brecha (`A.mujeres / A.hombres`), ni de pintar un mapa de una sola categoría. Reusar las claves clásicas evita una serie «casi igual» que el resto del portal trataría distinto. El `total` se acumula sobre todos los registros, no sumando categorías, para no inventar un total donde la fuente puso un código. |
 | Microdatos | Los CSV de encuesta (hasta 222 MB) se recorren por trozos de 4 MB, acumulando por grupo, y las variables que comparten archivo se calculan en una sola pasada | Convertir 222 MB a un solo texto costaría el doble de memoria; recorrer dos veces el archivo, el doble de tiempo. |
@@ -51,10 +55,13 @@ Navegador (perfil usuario y administrador)                 Servidor Node.js (Exp
 
 1. **Año** = edición del censo (p. ej. 2025, como en la maqueta). El **periodo de referencia**
    (2024) se conserva aparte y se incluye en las descargas.
-2. **Nivel**: tablas con `cve_ent` → Estatal (unidad: entidad, se suman instituciones); sin
-   `cve_ent` → Federal (unidad: institución del catálogo `instadmi_*` o "Total federal").
-   Solo se validaron CNGE y CNGF 2025; otros censos con la misma estructura deberían funcionar,
-   pero el municipal (CNGMD) se agregaría por entidad.
+2. **Nivel**: tablas con una columna de entidad → Estatal (unidad: entidad, se suman
+   instituciones); sin ella → Federal (unidad: institución del catálogo `instadmi_*` o "Total
+   federal"). La columna de entidad es `cve_ent` o, en las ediciones anteriores a 2025, cualquiera
+   cuyo catálogo sea el de las 32 entidades (`entidad_a` en el CNGE 2024): el INEGI la renombró y
+   depender del nombre dejaba la edición anterior sin nivel estatal. Se validaron CNGE y CNGF 2024
+   y 2025 (36 paquetes) y ENCIG 2023 y 2025; otros censos con la misma estructura deberían
+   funcionar, pero el municipal (CNGMD) se agregaría por entidad.
 3. **Total sin publicar**: si la fuente solo trae hombres y mujeres, el total se muestra "—"; no
    se calcula H+M porque puede haber registros "no identificado". Se puede obtener con un
    indicador (`A.hombres + A.mujeres`).

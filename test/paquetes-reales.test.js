@@ -1,6 +1,7 @@
 // Prueba de integración con paquetes reales del INEGI. Los ZIP no se versionan: se buscan en
-// INEGI_DIR o en ../INEGI; si no existen, la prueba se omite. Los valores esperados se
-// calcularon de forma independiente (Python, módulo csv) sobre los mismos archivos.
+// INEGI_DIR, en la carpeta Datos_Inegi del repositorio o en ../INEGI, en cualquier subcarpeta
+// (Datos_Inegi los organiza por fuente y año). Si no existen, la prueba se omite. Los valores
+// esperados se calcularon de forma independiente (Python, módulo csv) sobre los mismos archivos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,16 +9,53 @@ import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { Paquete } from '../public/js/core/paquete.js';
 import { claveSexo } from '../public/js/core/columnas.js';
+import { reconocerFuente } from '../public/js/core/fuentes.js';
 
-const dir = process.env.INEGI_DIR ?? path.resolve(import.meta.dirname, '../../INEGI');
-const zips = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.zip')) : [];
-const abrir = (fragmento) => new Paquete(fs.readFileSync(path.join(dir, zips.find((z) => z.includes(fragmento)))), unzipSync);
-const opciones = { skip: zips.length ? false : `sin paquetes en ${dir}` };
+const raizRepo = path.resolve(import.meta.dirname, '..');
+/** ZIP de cualquier subcarpeta, con su ruta completa. */
+function buscarZips(dir, encontrados = []) {
+  if (!fs.existsSync(dir)) return encontrados;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const ruta = path.join(dir, e.name);
+    if (e.isDirectory()) buscarZips(ruta, encontrados);
+    else if (e.name.toLowerCase().endsWith('.zip')) encontrados.push(ruta);
+  }
+  return encontrados;
+}
+
+const dir = process.env.INEGI_DIR ?? path.join(raizRepo, 'Datos_Inegi');
+const alternativo = path.resolve(raizRepo, '../INEGI');
+// Los paquetes de encuesta pesan cientos de MB: se separan para no recorrerlos en las pruebas
+// de los censos, que son rápidas.
+const todos = [...buscarZips(dir), ...buscarZips(alternativo)];
+const zips = todos.filter((z) => !/encig/i.test(path.basename(z)));
+/**
+ * Abre el paquete cuyo nombre contiene este fragmento, o null si no está. El fragmento lleva la
+ * edición (`rec_huma_cnge2025`) porque los valores esperados son de un año concreto y en la
+ * carpeta pueden convivir varios.
+ */
+function abrir(fragmento) {
+  const ruta = zips.find((z) => path.basename(z).includes(fragmento));
+  return ruta ? new Paquete(fs.readFileSync(ruta), unzipSync) : null;
+}
+const opciones = { skip: zips.length ? false : `sin paquetes de censo en ${dir} ni en ${alternativo}` };
 
 test('todas las tablas de todos los paquetes se leen y calculan', opciones, () => {
-  for (const z of zips) {
-    const p = new Paquete(fs.readFileSync(path.join(dir, z)), unzipSync);
+  for (const ruta of zips) {
+    const z = path.basename(ruta);
+    const p = new Paquete(fs.readFileSync(ruta), unzipSync);
     assert.deepEqual(p.estructura.advertencias, [], z);
+    // Un paquete de microdatos que se haya colado aquí tiene su propia prueba: recorrer sus
+    // CSV de cientos de MB tabla por tabla alargaría esta prueba muchos minutos.
+    if (p.estructura.tipo !== 'censo') continue;
+    // El censo estatal es estatal en todas sus ediciones y el federal, federal: la unidad de
+    // análisis es lo que distingue a los dos instrumentos, y el INEGI renombró la columna que
+    // la lleva (entidad_a → cve_ent en 2025) sin que eso cambie lo que el censo mide.
+    const fuente = reconocerFuente(p.estructura);
+    if (fuente) {
+      const niveles = new Set(p.estructura.tablas.map((t) => t.nivel));
+      assert.deepEqual([...niveles], [fuente.nivel], `${z}: nivel distinto del de ${fuente.siglas}`);
+    }
     // Los nombres de variable deben ser únicos dentro del paquete (la deduplicación depende de ello)
     const nombres = p.estructura.tablas.flatMap((t) => t.variables.map((v) => v.nombre));
     assert.equal(new Set(nombres).size, nombres.length, `${z}: nombres de variable repetidos`);
@@ -51,43 +89,68 @@ test('todas las tablas de todos los paquetes se leen y calculan', opciones, () =
   }
 });
 
-test('valores coinciden con el cálculo independiente', opciones, () => {
-  const rh = abrir('rec_huma_cnge');
-  const [m8] = rh.calcular('m1s1p8', ['m1s1p8:sexostt']);
-  const jal = m8.filas.find((f) => f.clave === '14');
-  assert.equal(jal.unidad, 'Jalisco');
-  assert.deepEqual([jal.total.v, jal.hombres.v, jal.mujeres.v], [149806, 60289, 89517]);
+test('valores coinciden con el cálculo independiente (edición 2025)', opciones, () => {
+  const rh = abrir('rec_huma_cnge2025');
+  if (rh) {
+    const [m8] = rh.calcular('m1s1p8', ['m1s1p8:sexostt']);
+    const jal = m8.filas.find((f) => f.clave === '14');
+    assert.equal(jal.unidad, 'Jalisco');
+    assert.deepEqual([jal.total.v, jal.hombres.v, jal.mujeres.v], [149806, 60289, 89517]);
+  }
 
-  const [m3] = abrir('rec_huma_cngf').calcular('m1s2p3', ['m1s2p3:sexostt']);
-  const gob = m3.filas.find((f) => f.clave === '2');
-  assert.deepEqual([gob.unidad, gob.total.v, gob.hombres.v, gob.mujeres.v], ['SECRETARIA DE GOBERNACION', 3327, 1627, 1700]);
+  const rhf = abrir('rec_huma_cngf2025');
+  if (rhf) {
+    const [m3] = rhf.calcular('m1s2p3', ['m1s2p3:sexostt']);
+    const gob = m3.filas.find((f) => f.clave === '2');
+    assert.deepEqual([gob.unidad, gob.total.v, gob.hombres.v, gob.mujeres.v], ['SECRETARIA DE GOBERNACION', 3327, 1627, 1700]);
+  }
 
-  const [sanc] = abrir('ctrl_interno_anticorr_cnge').calcular('m1s5p28a', ['m1s5p28a:pasngtt']);
-  assert.equal(sanc.filas.find((f) => f.clave === '09').total.v, 397); // sin duplicar la fila TOTAL
+  const ci = abrir('ctrl_interno_anticorr_cnge2025');
+  if (ci) {
+    const [sanc] = ci.calcular('m1s5p28a', ['m1s5p28a:pasngtt']);
+    assert.equal(sanc.filas.find((f) => f.clave === '09').total.v, 397); // sin duplicar la fila TOTAL
 
-  // Las categorías de la tabla son columnas de una variable por sexo (antes, 16 variables sueltas)
-  const sanciones = abrir('ctrl_interno_anticorr_cnge');
-  const [tot, hom, muj, ne] = sanciones.calcular('m1s5p24', ['m1s5p24:saisextt', 'm1s5p24:saisex1', 'm1s5p24:saisex2', 'm1s5p24:saisexnt']);
-  const suma = (s, comp) => s.filas.reduce((a, f) => a + (f[comp]?.v ?? 0), 0);
-  assert.deepEqual([tot, hom, muj, ne].map((s) => suma(s, 'total')), [7024, 3965, 2688, 371]);
-  assert.deepEqual([tot, hom, muj, ne].map((s) => suma(s, 'amonestacion_publica')), [1993, 1199, 630, 164]);
-  assert.equal(tot.desglose.length, 8);
-  assert.equal(tot.desglose[0].etiqueta, 'Amonestación pública');
+    // Las categorías de la tabla son columnas de una variable por sexo (antes, 16 variables sueltas)
+    const [tot, hom, muj, ne] = ci.calcular('m1s5p24', ['m1s5p24:saisextt', 'm1s5p24:saisex1', 'm1s5p24:saisex2', 'm1s5p24:saisexnt']);
+    const suma = (s, comp) => s.filas.reduce((a, f) => a + (f[comp]?.v ?? 0), 0);
+    assert.deepEqual([tot, hom, muj, ne].map((s) => suma(s, 'total')), [7024, 3965, 2688, 371]);
+    assert.deepEqual([tot, hom, muj, ne].map((s) => suma(s, 'amonestacion_publica')), [1993, 1199, 630, 164]);
+    assert.equal(tot.desglose.length, 8);
+    assert.equal(tot.desglose[0].etiqueta, 'Amonestación pública');
+  }
 
-  const [tram] = abrir('tramite_servicio_cnge').calcular('m1s2p1', ['m1s2p1:esturett']);
-  assert.equal(tram.filas.length, 32);
-  assert.equal(tram.filas.reduce((s, f) => s + (f.total.v ?? 0), 0), 288739825);
+  const ts = abrir('tramite_servicio_cnge2025');
+  if (ts) {
+    const [tram] = ts.calcular('m1s2p1', ['m1s2p1:esturett']);
+    assert.equal(tram.filas.length, 32);
+    assert.equal(tram.filas.reduce((s, f) => s + (f.total.v ?? 0), 0), 288739825);
+  }
+});
+
+// La edición 2024 del CNGE nombra la clave de entidad `entidad_a` (1–32) en vez de `cve_ent`.
+// Antes se leía como si el censo fuera federal: sin entidades, sin mapa y con la etiqueta de
+// nivel equivocada. Estos valores se calcularon aparte sobre los mismos CSV.
+test('valores coinciden con el cálculo independiente (edición 2024, clave entidad_a)', opciones, () => {
+  const rh = abrir('rec_huma_cnge2024');
+  if (!rh) return;
+  const t = rh.estructura.tablas.find((x) => x.clave === 'm1s1p8');
+  assert.deepEqual(t.unidad, { tipo: 'estado', columna: 'entidad_a' });
+  assert.equal(t.nivel, 'Estatal');
+  const [total, hombres, mujeres] = rh.calcular('m1s1p8', ['m1s1p8:edanitt', 'm1s1p8:edani1', 'm1s1p8:edani2']);
+  assert.equal(total.filas.length, 32);
+  const jal = (s) => s.filas.find((f) => f.clave === '14');
+  assert.equal(jal(total).unidad, 'Jalisco');
+  assert.deepEqual([jal(total).total.v, jal(hombres).total.v, jal(mujeres).total.v], [157304, 64227, 93077]);
 });
 
 // ---------------------------------------------------------------------------
-// Microdatos de encuesta (ENCIG). Además de INEGI_DIR y ../INEGI, se busca el ZIP en la raíz
-// del repositorio, que es donde suele quedar al descargarlo (tampoco se versiona).
+// Microdatos de encuesta (ENCIG). Se buscan en las mismas carpetas que los censos y, además,
+// en la raíz del repositorio, que es donde suele quedar el ZIP al descargarlo (no se versiona).
 // ---------------------------------------------------------------------------
-const raiz = path.resolve(import.meta.dirname, '..');
-const encuestas = [dir, raiz]
-  .filter((d) => fs.existsSync(d))
-  .flatMap((d) => fs.readdirSync(d).filter((f) => /encig.*\.zip$/i.test(f)).map((f) => path.join(d, f)));
-const opcionesEncuesta = { skip: encuestas.length ? false : `sin paquetes de encuesta en ${dir} ni en ${raiz}` };
+const esEncig = (ruta) => /encig.*\.zip$/i.test(path.basename(ruta));
+const enRaiz = fs.readdirSync(raizRepo).map((f) => path.join(raizRepo, f)).filter(esEncig);
+const encuestas = [...new Set([...todos.filter(esEncig), ...enRaiz])];
+const opcionesEncuesta = { skip: encuestas.length ? false : `sin paquetes de encuesta en ${dir} ni en ${raizRepo}` };
 
 test('los paquetes de microdatos se leen enteros y sus tablas se calculan', opcionesEncuesta, () => {
   for (const ruta of encuestas) {

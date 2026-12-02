@@ -41,80 +41,46 @@
   </header>
 
   <main id="principal" class="principal">
-    <!-- Paso 1: instrucciones y carga -->
+    <!-- Paso 1: elegir la fuente (embudo) y cargar su paquete -->
     <section id="vista-inicio" class="vista inicio">
       <div class="inicio-texto">
         <h1 class="titulo-inicio">Procesa los datos abiertos del INEGI</h1>
-        <p class="entrada">Convierte los paquetes CSV de los censos de gobierno y de las encuestas (como la ENCIG) en tablas, indicadores y mapas por entidad federativa, listos para descargar.</p>
+        <p class="entrada">Convierte los paquetes CSV de los censos de gobierno y de la ENCIG en tablas, indicadores y mapas por entidad federativa, listos para descargar.</p>
 
-        <h2 class="titulo-seccion">Tres pasos</h2>
-        <!-- Cada paso cabe en una línea; el detalle vive en su globo de ayuda, y los términos
-             del oficio (desagregar, factor de expansión) en un globo de una sola línea. -->
-        <ol class="instrucciones">
-          <li>
-            <strong>Descarga un paquete del INEGI.</strong>
-            En el <a href="https://www.inegi.org.mx/programas/" target="_blank" rel="noopener noreferrer">listado de programas</a>, pestaña <em>Datos abiertos</em>, pulsa el botón verde <strong>CSV</strong> del módulo que te interese.
-            <button type="button" class="globo-boton" aria-expanded="false" aria-controls="globo-descarga" aria-label="Ver la ruta completa hasta el archivo ZIP">?</button>
-            <div class="globo" id="globo-descarga" role="dialog" aria-labelledby="globo-descarga-titulo" hidden>
-              <h3 class="globo-titulo" id="globo-descarga-titulo">La ruta completa hasta el ZIP</h3>
-              <ol class="globo-pasos">
-                <li>En el listado de programas, elige en la cuarta columna <strong>Información de Gobierno, Seguridad Pública e Impartición de Justicia</strong>.</li>
-                <li>Despliega <strong>Censos</strong> (para una encuesta, <strong>Encuestas</strong>; el resto del recorrido es igual).</li>
-                <li>Elige el ámbito: <strong>Gobierno Federal</strong>, <strong>Estatal</strong> o <strong>Municipal</strong>.</li>
-                <li>Elige el poder u órgano: <strong>Ejecutivo</strong>, <strong>Judicial</strong> u <strong>Organismos Autónomos</strong>.</li>
-                <li>Elige el censo, por ejemplo el <strong>CNGF</strong>. En el ámbito federal también están el CNPJF, el CNSPF y el CNSIPEF.</li>
-                <li>Elige el <strong>año</strong> en el menú de la izquierda. El CNGF ofrece de 2017 a 2025.</li>
-                <li>Abre la pestaña <strong>Datos abiertos</strong>, no «Documentación» ni «Tabulados».</li>
-                <li>En <strong>Archivos para descarga</strong>, despliega el grupo y pulsa el botón verde <strong>CSV</strong> del módulo: <em>Recursos humanos</em>, <em>Control interno y anticorrupción</em>… Baja un ZIP como <code>ctrl_interno_anticorrup_cngf2024_csv.zip</code>.</li>
-              </ol>
-              <p class="globo-nota"><strong>Atajo:</strong> la dirección de cada censo y año es predecible. <code>inegi.org.mx/programas/cngf/2024/</code> abre el CNGF 2024; cambia las siglas y el año.</p>
-              <p class="globo-nota"><strong>Un módulo a la vez.</strong> Descárgalos uno por uno y cárgalos aquí juntos.</p>
-            </div>
-          </li>
-          <li>
-            <strong>Arrastra el ZIP al recuadro.</strong>
-            Puedes cargar varios a la vez: por ejemplo el mismo módulo de dos años, para comparar.
-            <button type="button" class="globo-boton" aria-expanded="false" aria-controls="globo-archivos" aria-label="Ver qué archivos acepta el portal">?</button>
-            <div class="globo" id="globo-archivos" role="dialog" aria-labelledby="globo-archivos-titulo" hidden>
-              <h3 class="globo-titulo" id="globo-archivos-titulo">Qué archivos acepta</h3>
-              <p>Cualquier paquete de datos abiertos <strong>en CSV</strong> cuyo ZIP traiga la estructura del INEGI: las carpetas <code>conjunto_de_datos</code>, <code>diccionario_de_datos</code> y <code>catalogos</code>.</p>
-              <p class="globo-nota"><strong>Probados:</strong> CNGF 2022 a 2025, CNGE 2023 y 2025, y la ENCIG 2025. Otros años y programas con la misma estructura también funcionan.</p>
-              <p class="globo-nota"><strong>No sirven</strong> los tabulados predefinidos ni otros formatos (XLSX, PDF, DTA). Si cargas un ZIP con otra estructura, el portal te lo dice y no se pierde nada.</p>
-              <p class="globo-nota"><strong>Encuestas:</strong> su ZIP viene entero, con una carpeta por sección del cuestionario, y trae microdatos (una fila por persona, vivienda o trámite). Cárgalo completo, no sección por sección.</p>
-            </div>
-          </li>
-          <li>
-            <strong>Elige variables y arma el resultado.</strong>
-            Tablas, indicadores y mapas por entidad, con la opción de
-            <button type="button" class="termino" data-ayuda="Partir una variable por una categoría de su tabla: sexo, tipo de autoridad, tipo de trámite… Cada tabla ofrece las suyas.">desagregar</button>
-            por categoría. Se descargan en Excel o CSV.
-            <button type="button" class="globo-boton" aria-expanded="false" aria-controls="globo-variables" aria-label="Ver cómo se organizan las variables">?</button>
-            <div class="globo" id="globo-variables" role="dialog" aria-labelledby="globo-variables-titulo" hidden>
-              <h3 class="globo-titulo" id="globo-variables-titulo">Cómo se organizan las variables</h3>
-              <p>En los <strong>censos</strong>, las categorías de una tabla son <strong>columnas</strong> de una misma variable (tipo de sanción, rango de edad, grupo atendido…), y hay una variable por cada sexo que la tabla distingue: Total, Hombres, Mujeres y, cuando existe, No especificado.</p>
-              <p class="globo-nota">En las <strong>encuestas</strong> pasa lo mismo: cada pregunta es una variable y sus respuestas son sus columnas (Sí, No, Mucha confianza…).</p>
-              <p class="globo-nota">Ahí las cifras son <strong>estimaciones de población</strong>, calculadas con el
-                <button type="button" class="termino" data-ayuda="El peso que el INEGI asigna a cada registro para que la muestra represente a toda la población. En la ENCIG es FAC_P18: personas de 18 años y más en ciudades de 100 mil habitantes o más.">factor de expansión</button>
-                que publica el INEGI. Cada pregunta trae además «Número de registros (muestra)», que es cuánta gente respondió, y las de cantidad o calificación traen «Suma» y «Promedio».</p>
-            </div>
-          </li>
-        </ol>
+        <!-- Embudo de fuente. Los tres instrumentos no son intercambiables (cambia la unidad de
+             análisis, el formato del paquete y lo que se puede calcular), así que se elige uno
+             antes de cargar nada: una pregunta a la vez y siempre reversible con las migas.
+             Las opciones y la ficha las pinta app.js desde core/fuentes.js. -->
+        <div class="embudo" id="embudo">
+          <nav class="migas" id="migas" aria-label="Fuente elegida" hidden></nav>
 
+          <div class="paso-embudo" id="paso-clase">
+            <h2 class="titulo-seccion" id="paso-clase-titulo">Paso 1 de 3 · ¿Con qué instrumento quieres trabajar?</h2>
+            <div class="opciones-fuente" id="opciones-clase" role="group" aria-labelledby="paso-clase-titulo"></div>
+            <p class="embudo-pie">
+              <button type="button" class="enlace" id="btn-otra-fuente">Tengo otro paquete de datos abiertos del INEGI</button>
+            </p>
+          </div>
+
+          <div class="paso-embudo" id="paso-ambito" hidden>
+            <h2 class="titulo-seccion" id="paso-ambito-titulo">Paso 2 de 3</h2>
+            <div class="opciones-fuente" id="opciones-ambito" role="group" aria-labelledby="paso-ambito-titulo"></div>
+          </div>
+
+          <div class="ficha-fuente" id="ficha-fuente" hidden></div>
+        </div>
       </div>
       <div class="inicio-carga">
-        <label class="zona-carga" id="zona-carga">
-          <input type="file" id="entrada-zip" accept=".zip,application/zip" multiple>
+        <!-- La zona de carga queda bloqueada hasta que hay fuente: cargar un ZIP sin haberla
+             elegido es justo lo que el embudo evita. app.js pone su texto y su estado. -->
+        <label class="zona-carga bloqueada" id="zona-carga">
+          <input type="file" id="entrada-zip" accept=".zip,application/zip" multiple disabled>
           <span class="zona-icono" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg></span>
-          <span class="zona-texto">Arrastra aquí el archivo ZIP</span>
-          <span class="zona-sub">o <u>haz clic para seleccionarlo</u></span>
-          <span class="zona-meta">Paquete de datos abiertos en CSV · puedes cargar varios</span>
+          <span class="zona-texto" id="zona-texto">Primero elige la fuente</span>
+          <span class="zona-sub" id="zona-sub">Responde las preguntas de la izquierda</span>
+          <span class="zona-meta" id="zona-meta">Así el portal procesa el paquete con las reglas de su instrumento</span>
         </label>
         <p class="nota-privacidad"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Los archivos se procesan en tu navegador: no se envían a ningún servidor.</p>
-        <div class="atajo-evaluacion">
-          <h2 class="titulo-atajo">Evaluar la viabilidad de un indicador</h2>
-          <p>Responde el cuestionario de los diez criterios de la metodología de viabilidad y la matriz de evaluación se llena sola. No necesitas cargar ningún archivo.</p>
-          <button type="button" class="boton-gris" id="btn-evaluar-inicio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l2 2 4-4"/><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>Evaluar indicador</button>
-        </div>
       </div>
     </section>
 
@@ -130,6 +96,12 @@
           <p class="globo-nota"><strong>3 · Arma el resultado.</strong> Una tabla en formato ancho, un indicador con su fórmula (y su mapa, si es estatal) o una descarga en Excel o CSV.</p>
           <p class="globo-nota">Evaluar la <strong>viabilidad</strong> de un indicador es otra cosa y tiene su propia sección en el encabezado, «Matriz de evaluación»: ahí no hacen falta datos cargados.</p>
           <p class="globo-nota">Todo vive en esta pestaña: nada se envía a un servidor y la caché se borra al cerrarla.</p>
+        </div>
+        <!-- Qué fuente está activa: lo que se cargue con «Agregar datos» se comprueba contra
+             ella, y desde aquí se cambia sin perder lo que ya está en el espacio de trabajo. -->
+        <div class="fuente-activa" id="fuente-activa" hidden>
+          <span class="fuente-activa-texto" id="fuente-activa-texto"></span>
+          <button type="button" class="enlace" id="btn-cambiar-fuente">Cambiar fuente</button>
         </div>
       </div>
       <div class="barra">
@@ -228,6 +200,18 @@
       </p>
     </section>
   </main>
+
+  <!-- El ZIP cargado es de otra de las tres fuentes: en vez de procesarlo con las reglas
+       equivocadas (o rechazarlo sin más), se ofrece cambiar de fuente y seguir. -->
+  <dialog id="dlg-fuente" class="dialogo dialogo-angosto" aria-labelledby="dlg-fuente-titulo">
+    <h2 id="dlg-fuente-titulo">Este paquete es de otra fuente</h2>
+    <p id="dlg-fuente-mensaje"></p>
+    <p class="sub" id="dlg-fuente-nota"></p>
+    <div class="pie">
+      <button type="button" data-cerrar class="boton-gris" id="btn-fuente-cancelar">No cargarlo</button>
+      <button type="button" class="boton-primario" id="btn-fuente-cambiar">Cambiar de fuente y cargarlo</button>
+    </div>
+  </dialog>
 
   <!-- Paso 2: carga y selección de variables -->
   <dialog id="dlg-variables" class="dialogo dialogo-tarjeta" aria-labelledby="dlg-variables-titulo">

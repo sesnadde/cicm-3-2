@@ -141,7 +141,9 @@ export function agregarTabla(tabla, filas, variables, catalogos, desagregarPor =
   const iUnidad = columna ? indice(columna) : -1;
   const iDim = desagregarPor ? indice(desagregarPor) : -1;
   const iNombre = idx.get('nombre1') ?? -1;
-  const catUnidad = tipo === 'estado' ? catalogos.cve_ent : catalogos[columna];
+  // El catálogo se busca por el nombre real de la columna de unidad: en el censo estatal es
+  // `cve_ent` desde 2025 y `entidad_a` en las ediciones anteriores.
+  const catUnidad = catalogos[columna] ?? (tipo === 'estado' ? catalogos.cve_ent : null);
   const catDim = desagregarPor ? catalogos[desagregarPor] : null;
   const enColumnas = iDim >= 0 && desagregarEn === 'columnas';
 

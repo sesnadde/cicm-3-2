@@ -10,6 +10,7 @@ import {
   criteriosRespondidos, esCalificacion, estaCompleta, filasDetalle, filasMatriz, nuevaEvaluacion, porcentajeViabilidad, puntajeTotal,
 } from './core/viabilidad.js';
 import { ENTIDADES } from './core/entidades.js';
+import { CLASES, fuentePorId, fuentesDeClase, OTRA_FUENTE, reconocerFuente, revisarPaquete, urlInegi } from './core/fuentes.js';
 import { interpretarManual } from './core/manual.js';
 import { dibujarMapa, svgComoPng, svgComoTexto } from './mapa.js';
 import { zipSync } from '../vendor/fflate.js';
@@ -23,6 +24,11 @@ const CLAVE_CACHE = 'cicm.trabajo.v1';
 
 const estado = {
   vista: 'inicio', // espacio a la vista: 'inicio' | 'trabajo' (variables) | 'matriz'
+  // Embudo de la portada: primero la clase de instrumento ('censo' | 'encuesta') y después la
+  // fuente ('CNGE' | 'CNGF' | 'ENCIG' | 'OTRA'). Mientras no haya fuente no se carga nada: de
+  // ella dependen la unidad de análisis y las reglas con que se procesa el paquete.
+  clase: null,
+  fuente: null,
   paquetes: [], // [{ id, nombre, estructura }] abiertos en el worker
   series: [], // espacio de trabajo
   seleccion: [], // ids de series, en orden de selección (define las letras A, B, C…)
@@ -47,6 +53,7 @@ function guardarCache() {
   try {
     sessionStorage.setItem(CLAVE_CACHE, JSON.stringify({
       series: estado.series, seleccion: estado.seleccion, evaluaciones: estado.evaluaciones, vista: estado.vista,
+      clase: estado.clase, fuente: estado.fuente,
     }));
   } catch {
     try { sessionStorage.removeItem(CLAVE_CACHE); } catch { /* sin almacenamiento */ }
@@ -62,6 +69,10 @@ function leerCache() {
       estado.seleccion = (datos.seleccion ?? []).filter((id) => datos.series.some((s) => s.id === id));
     }
     if (Array.isArray(datos?.evaluaciones)) estado.evaluaciones = datos.evaluaciones;
+    // La fuente elegida se recupera igual que el resto: recargar no debería volver a preguntar.
+    if (fuentePorId(datos?.fuente)) estado.fuente = datos.fuente;
+    if (CLASES.some((c) => c.id === datos?.clase)) estado.clase = datos.clase;
+    estado.clase ??= fuentePorId(estado.fuente)?.clase ?? null;
     // Al recargar se vuelve al mismo espacio, salvo que ya no tenga nada que mostrar. Una caché
     // anterior a las secciones no lo trae: se deduce de lo que haya guardado.
     if (VISTAS.includes(datos?.vista)) estado.vista = datos.vista;
@@ -103,6 +114,208 @@ function agregarSeries(nuevas) {
   else pintarTrabajo();
   return nuevas.length - omitidas;
 }
+
+// ---------------------------------------------------------------------------
+// Embudo de fuente: ¿censo o encuesta? y, si es censo, ¿estatal o federal?
+//
+// Los tres instrumentos del INEGI que este portal procesa no se configuran igual: cambia la
+// unidad de análisis (entidad federativa, institución federal), el formato del paquete (conteos
+// ya agregados o microdatos con factor de expansión) y, por tanto, lo que se puede calcular y si
+// hay mapa. Preguntarlo antes de cargar deja esos límites fijados y visibles, en vez de
+// deducirlos del archivo cuando ya es tarde para explicárselos a quien no es especialista.
+// Todo lo que se pinta aquí sale de core/fuentes.js: un solo sitio que describe cada fuente.
+// ---------------------------------------------------------------------------
+
+/** Descripción del formato de un paquete, en los términos de quien lo va a cargar. */
+const FORMATOS = {
+  censo: 'Conteos ya agregados · un ZIP por módulo',
+  microdatos: 'Microdatos · un solo ZIP con la encuesta completa',
+};
+
+/** Tarjeta de opción del embudo: título, una línea de explicación y su dato distintivo. */
+function opcionEmbudo({ titulo, resumen, meta, alElegir }) {
+  const boton = el('button', { type: 'button', class: 'opcion-fuente' },
+    el('span', { class: 'opcion-titulo' }, titulo),
+    el('span', { class: 'opcion-resumen' }, resumen),
+    meta && el('span', { class: 'opcion-meta' }, meta));
+  boton.addEventListener('click', alElegir);
+  return boton;
+}
+
+/** «2025 y 2024» */
+const listaEdiciones = (ediciones) =>
+  (ediciones.length > 1 ? `${ediciones.slice(0, -1).join(', ')} y ${ediciones.at(-1)}` : String(ediciones[0] ?? ''));
+
+/** Paquetes abiertos que son de esta fuente (la fuente abierta cuenta todos). */
+const paquetesDeFuente = (fuente) => (!fuente || fuente.id === 'OTRA'
+  ? estado.paquetes
+  : estado.paquetes.filter((p) => reconocerFuente(p.estructura)?.id === fuente.id));
+
+function elegirClase(clase) {
+  estado.clase = clase;
+  const fuentes = fuentesDeClase(clase);
+  // Con una sola fuente en la clase (las encuestas) la segunda pregunta no aporta nada: se salta.
+  estado.fuente = fuentes.length === 1 ? fuentes[0].id : null;
+  guardarCache();
+  pintarEmbudo();
+  pintarTrabajo();
+}
+
+function elegirFuente(id) {
+  const fuente = fuentePorId(id);
+  estado.fuente = fuente?.id ?? null;
+  // La clase la manda la fuente, no la pregunta anterior: así las migas no dicen «Encuesta»
+  // cuando se acabó eligiendo un censo (al cargar un ZIP de otra fuente, p. ej.).
+  estado.clase = fuente?.clase ?? null;
+  guardarCache();
+  pintarEmbudo();
+  pintarTrabajo();
+}
+
+/** Vuelve a un paso anterior del embudo sin perder los paquetes ya abiertos. */
+function volverAPaso(paso) {
+  if (paso === 'clase') estado.clase = null;
+  estado.fuente = null;
+  guardarCache();
+  pintarEmbudo();
+  pintarTrabajo();
+}
+
+/**
+ * El camino recorrido: cada respuesta dada, pulsable para rehacerla, y una «✕» al final que
+ * deshace la elección entera. Sin la ✕, un camino que solo se puede leer parece un rótulo; con
+ * ella se ve de un vistazo que la decisión no es definitiva.
+ */
+function pintarMigas(clase, fuente) {
+  const migas = $('#migas');
+  const tramos = [];
+  if (clase) {
+    tramos.push({ etiqueta: clase.titulo, paso: 'clase' });
+    if (fuente?.ambitoTitulo) tramos.push({ etiqueta: `Ámbito ${fuente.ambitoTitulo.toLowerCase()}`, paso: 'ambito' });
+  } else if (fuente) {
+    tramos.push({ etiqueta: fuente.nombre, paso: 'clase' });
+  }
+  migas.hidden = !tramos.length;
+  if (!tramos.length) return migas.replaceChildren();
+
+  const pasos = tramos.flatMap((t, i) => {
+    const boton = el('button', {
+      type: 'button',
+      class: 'miga',
+      'aria-label': `Volver a responder: ${t.etiqueta}`,
+      'data-ayuda': t.paso === 'clase'
+        ? 'Vuelve a la primera pregunta: ¿censo o encuesta?'
+        : 'Vuelve a la segunda pregunta: ¿ámbito estatal o federal?',
+    }, t.etiqueta);
+    boton.addEventListener('click', () => volverAPaso(t.paso));
+    return i ? [el('span', { class: 'miga-sep', 'aria-hidden': 'true' }, '›'), boton] : [boton];
+  });
+
+  const deshacer = el('button', {
+    type: 'button',
+    class: 'miga-cerrar',
+    'aria-label': 'Deshacer la elección de fuente y volver a la primera pregunta',
+    'data-ayuda': 'Deshace la fuente elegida y vuelve a la primera pregunta. Los paquetes ya cargados y el espacio de trabajo se conservan.',
+  });
+  deshacer.addEventListener('click', () => volverAPaso('clase'));
+  // «Elegiste» vale en cualquier punto del embudo: a medio camino todavía no se está viendo
+  // ninguna fuente, pero la respuesta ya está dada.
+  migas.replaceChildren(el('span', { class: 'migas-rotulo' }, 'Elegiste'), ...pasos, deshacer);
+}
+
+/** Ficha de la fuente elegida: qué mide, cómo se procesa, qué permite y qué no. */
+function pintarFicha(fuente) {
+  const ficha = $('#ficha-fuente');
+  ficha.hidden = !fuente;
+  if (!fuente) return ficha.replaceChildren();
+  const abiertos = paquetesDeFuente(fuente).length;
+  const datos = [
+    ['Unidad de análisis', fuente.unidad],
+    ['Formato del paquete', FORMATOS[fuente.formato] ?? 'El que traiga el paquete'],
+    fuente.ediciones.length && ['Ediciones verificadas', listaEdiciones(fuente.ediciones)],
+    ['Mapa por entidad', fuente.mapa === null ? 'Depende del paquete' : fuente.mapa ? 'Sí' : 'No: la unidad no es la entidad'],
+  ].filter(Boolean);
+  const url = urlInegi(fuente, fuente.ediciones[0] ?? null);
+
+  ficha.replaceChildren(
+    el('div', { class: 'ficha-cabecera' },
+      fuente.siglas && el('span', { class: 'ficha-siglas' }, fuente.siglas),
+      el('h2', { class: 'ficha-titulo' }, fuente.nombre)),
+    el('p', { class: 'ficha-que' }, fuente.queMide),
+    el('dl', { class: 'ficha-datos' }, datos.map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', {}, v)))),
+    el('h3', { class: 'titulo-seccion' }, 'Último paso · descarga el paquete y arrástralo'),
+    el('p', { class: 'ficha-descarga' },
+      'Abre ',
+      el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, url.replace(/^https:\/\/(www\.)?/, '')),
+      ', pestaña ', el('em', {}, 'Datos abiertos'), ', y pulsa el botón verde ', el('strong', {}, 'CSV'), '. ',
+      el('button', {
+        type: 'button', class: 'globo-boton', 'aria-expanded': 'false', 'aria-controls': 'globo-ruta',
+        'aria-label': 'Ver la ruta completa hasta el archivo ZIP',
+      }, '?'),
+      el('div', { class: 'globo globo-ruta', id: 'globo-ruta', role: 'dialog', 'aria-labelledby': 'globo-ruta-titulo', hidden: true },
+        el('h3', { class: 'globo-titulo', id: 'globo-ruta-titulo' }, 'La ruta completa hasta el ZIP'),
+        el('ol', { class: 'globo-pasos' }, fuente.ruta.map((paso) => el('li', {}, paso))),
+        fuente.ejemploZip && el('p', { class: 'globo-nota' }, 'Baja un archivo como ', el('code', {}, fuente.ejemploZip), '.'),
+        el('p', { class: 'globo-nota' }, 'No sirven los tabulados predefinidos ni otros formatos (XLSX, PDF, DTA). Si el ZIP trae otra estructura, el portal te lo dice y no se pierde nada.'))),
+    el('h3', { class: 'titulo-seccion' }, 'Qué permite esta fuente y qué no'),
+    el('ul', { class: 'ficha-limites' }, fuente.limites.map((l) => el('li', {}, l))),
+    fuente.nota && el('p', { class: 'ficha-nota' }, fuente.nota),
+    abiertos ? el('p', { class: 'ficha-abiertos' },
+      `Ya tienes ${abiertos} paquete(s) de esta fuente abierto(s). `,
+      el('button', { type: 'button', class: 'enlace', onclick: () => abrirSeleccion() }, 'Elegir variables sin cargar nada más')) : null,
+  );
+}
+
+/** Zona de carga: bloqueada mientras no hay fuente, y con su texto cuando ya la hay. */
+function pintarZonaCarga(fuente) {
+  const zona = $('#zona-carga');
+  zona.classList.toggle('bloqueada', !fuente);
+  $('#entrada-zip').disabled = !fuente;
+  const varios = fuente?.formato !== 'microdatos';
+  $('#zona-texto').textContent = fuente ? 'Arrastra aquí el archivo ZIP' : 'Primero elige la fuente';
+  // Subrayado en «haz clic»: es lo que dice que el recuadro también es un botón.
+  $('#zona-sub').replaceChildren(...(fuente
+    ? ['o ', el('u', {}, 'haz clic para seleccionarlo')]
+    : ['Responde las preguntas de la izquierda']));
+  $('#zona-meta').textContent = fuente
+    ? `${fuente.siglas ?? 'Paquete del INEGI'} en CSV${varios ? ' · puedes cargar varios módulos o años' : ' · un solo ZIP con la encuesta completa'}`
+    : 'Así el portal procesa el paquete con las reglas de su instrumento';
+}
+
+function pintarEmbudo() {
+  const fuente = fuentePorId(estado.fuente);
+  const clase = CLASES.find((c) => c.id === estado.clase) ?? null;
+  const enAmbito = Boolean(clase) && !fuente && fuentesDeClase(clase.id).length > 1;
+
+  $('#paso-clase').hidden = Boolean(clase) || Boolean(fuente);
+  $('#opciones-clase').replaceChildren(...CLASES.map((c) => opcionEmbudo({
+    titulo: c.titulo,
+    resumen: c.resumen,
+    meta: fuentesDeClase(c.id).map((f) => f.siglas).join(' · '),
+    alElegir: () => elegirClase(c.id),
+  })));
+
+  $('#paso-ambito').hidden = !enAmbito;
+  if (enAmbito) {
+    $('#paso-ambito-titulo').textContent = `Paso 2 de 3 · ${clase.pregunta}`;
+    $('#opciones-ambito').replaceChildren(...fuentesDeClase(clase.id).map((f) => opcionEmbudo({
+      titulo: f.ambitoTitulo ?? f.nombre,
+      resumen: f.ambitoResumen ?? f.queMide,
+      meta: `${f.siglas} · ${f.mapa ? 'con mapa' : 'sin mapa'} · ediciones ${listaEdiciones(f.ediciones)}`,
+      alElegir: () => elegirFuente(f.id),
+    })));
+  }
+
+  pintarMigas(clase, fuente);
+  pintarFicha(fuente);
+  pintarZonaCarga(fuente);
+}
+
+$('#btn-otra-fuente').addEventListener('click', () => elegirFuente(OTRA_FUENTE.id));
+$('#btn-cambiar-fuente').addEventListener('click', () => {
+  volverAPaso('clase');
+  mostrarVista('inicio');
+});
 
 // ---------------------------------------------------------------------------
 // Perfil y sesión
@@ -201,14 +414,70 @@ function progreso(pct, texto) {
 /** Identidad de un paquete, para no cargar dos veces el mismo censo y año. */
 const llavePaquete = (e) => `${e.censo}|${e.anio}|${e.identificador ?? e.titulo}|${e.tablas.length}`;
 
+/** Abre el diálogo en la lista de variables de los paquetes ya cargados. */
+function abrirSeleccion() {
+  pintarSeleccion(null);
+  $('#carga').hidden = true;
+  if (!dlgVariables.open) dlgVariables.showModal();
+}
+
+/**
+ * Pide el archivo al navegador. Sin fuente elegida no se abre el selector: antes hay que pasar
+ * por el embudo, que es lo que fija con qué reglas se procesa el paquete.
+ */
+function pedirArchivos() {
+  if (!estado.fuente) {
+    mostrarVista('inicio');
+    aviso('Primero elige la fuente: ¿censo o encuesta? Y, si es censo, ¿estatal o federal?', 'error');
+    return;
+  }
+  entrada.click();
+}
+
+/**
+ * Un ZIP de otra de las tres fuentes se procesaría con la unidad de análisis equivocada, así que
+ * no se carga a medias: se pregunta si cambiar de fuente. Los paquetes ya abiertos se conservan.
+ * @returns {Promise<boolean>} si se puede seguir con estos archivos
+ */
+function confirmarOtraFuente(problema) {
+  $('#dlg-fuente-mensaje').textContent = problema.mensaje;
+  $('#dlg-fuente-nota').textContent = `Si cambias, el portal lo procesará como ${problema.sugerida.siglas} `
+    + `(unidad de análisis: ${problema.sugerida.unidadCorta}). Lo que ya está en el espacio de trabajo se conserva.`;
+  $('#btn-fuente-cambiar').textContent = `Cambiar a ${problema.sugerida.siglas} y cargarlo`;
+  const dlg = $('#dlg-fuente');
+  return new Promise((resolver) => {
+    // Cerrar el diálogo dispara «close», así que la decisión se cierra una sola vez: pulsar
+    // «Cambiar» no debe resolverse después como si se hubiera cancelado.
+    let decidido = false;
+    const terminar = (seguir) => {
+      if (decidido) return;
+      decidido = true;
+      dlg.removeEventListener('close', alCerrar);
+      $('#btn-fuente-cambiar').removeEventListener('click', alCambiar);
+      if (seguir) elegirFuente(problema.sugerida.id);
+      resolver(seguir);
+    };
+    const alCerrar = () => terminar(false);
+    const alCambiar = () => { terminar(true); dlg.close(); };
+    dlg.addEventListener('close', alCerrar);
+    $('#btn-fuente-cambiar').addEventListener('click', alCambiar);
+    dlg.showModal();
+  });
+}
+
 async function cargarArchivos(archivos) {
   const zips = [...archivos].filter((a) => /\.zip$/i.test(a.name));
   if (!zips.length) return aviso('Selecciona un archivo .zip de datos abiertos del INEGI.', 'error');
+  if (!estado.fuente) {
+    mostrarVista('inicio');
+    return aviso('Primero elige la fuente: ¿censo o encuesta? Y, si es censo, ¿estatal o federal?', 'error');
+  }
   if (!dlgVariables.open) dlgVariables.showModal();
   $('#seleccion').hidden = !estado.paquetes.length;
   $('#btn-siguiente').disabled = true;
   let ultimo = null;
   let repetidos = 0;
+  let rechazados = 0; // paquetes de otra fuente que se decidió no cargar
   for (const [i, archivo] of zips.entries()) {
     const prefijo = zips.length > 1 ? `Archivo ${i + 1} de ${zips.length}: ` : '';
     // Mismo archivo (nombre y tamaño) que uno ya abierto: se descarta sin descomprimirlo.
@@ -218,6 +487,19 @@ async function cargarArchivos(archivos) {
     }
     try {
       const { id, estructura } = await cargarZip(archivo, (pct, texto) => progreso(pct, prefijo + texto));
+      // ¿Es de la fuente que se eligió en el embudo? Un paquete de otra se procesaría con otra
+      // unidad de análisis; uno que no es de las tres se admite, pero avisando de que el portal
+      // no puede comprobar nada sobre él.
+      const problema = revisarPaquete(fuentePorId(estado.fuente), estructura, archivo.name);
+      if (problema?.tipo === 'otra-fuente') {
+        if (!await confirmarOtraFuente(problema)) {
+          await descartarPaquete(id).catch(() => {});
+          rechazados++;
+          continue;
+        }
+      } else if (problema) {
+        aviso(problema.mensaje);
+      }
       // El mismo paquete renombrado: se compara censo, año e identificador de los metadatos.
       const yaEsta = estado.paquetes.find((p) => llavePaquete(p.estructura) === llavePaquete(estructura));
       if (yaEsta) {
@@ -233,8 +515,12 @@ async function cargarArchivos(archivos) {
     }
   }
   if (repetidos) aviso(`${repetidos} archivo(s) ya estaban cargados y se omitieron.`);
+  if (rechazados) aviso(`${rechazados} archivo(s) no se cargaron porque son de otra fuente.`);
   if (!estado.paquetes.length) {
-    progreso(0, 'No se pudo cargar el archivo. Revisa que sea un ZIP de datos abiertos del INEGI.');
+    // Sin ningún paquete abierto no hay lista de variables que mostrar: el diálogo se cierra y
+    // la explicación queda en la portada, donde está la zona de carga.
+    dlgVariables.close();
+    if (!rechazados) aviso('No se pudo cargar el archivo. Revisa que sea un ZIP de datos abiertos del INEGI en CSV.', 'error');
     return;
   }
   progreso(100, ultimo || repetidos ? 'Listo.' : 'No se pudo cargar el archivo; puedes usar los paquetes ya cargados.');
@@ -448,6 +734,9 @@ function construirSerie(estructura, resultado) {
     id: nuevoId(),
     tipo: 'variable',
     nombre: variable.nombre + (dim ? ` (por ${dim.etiqueta.toLowerCase()})` : ''),
+    // De qué instrumento salió: en el espacio de trabajo pueden convivir variables de varias
+    // fuentes y la cifra no significa lo mismo en cada una (conteo censal o estimación).
+    siglas: estructura.censo ?? null,
     nivel: tabla.nivel,
     anio: estructura.anio,
     periodo: tabla.periodo,
@@ -480,7 +769,7 @@ const opcionesAgregar = () => [...menuAgregar.querySelectorAll('.menu-opcion')].
 function abrirMenuAgregar(abrir, conFoco = false) {
   botonAgregar.setAttribute('aria-expanded', String(abrir));
   menuAgregar.hidden = !abrir;
-  if (abrir) ocultarTooltip();
+  if (abrir) cerrarAyuda();
   if (conFoco) (abrir ? opcionesAgregar()[0] : botonAgregar)?.focus();
 }
 
@@ -511,13 +800,17 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !menuAgregar.hidden) abrirMenuAgregar(false, true);
 });
 
-$('#btn-otro-zip').addEventListener('click', () => entrada.click());
-$('#btn-mas-variables').addEventListener('click', () => {
-  pintarSeleccion(null);
-  $('#carga').hidden = true;
-  dlgVariables.showModal();
-});
+$('#btn-otro-zip').addEventListener('click', () => pedirArchivos());
+$('#btn-mas-variables').addEventListener('click', () => abrirSeleccion());
 const zona = $('#zona-carga');
+// Con la zona bloqueada el <input> está deshabilitado, así que el clic no abriría nada: en vez
+// de no pasar nada, se dice qué falta.
+zona.addEventListener('click', (e) => {
+  if (estado.fuente) return;
+  e.preventDefault();
+  aviso('Primero elige la fuente: ¿censo o encuesta? Y, si es censo, ¿estatal o federal?', 'error');
+  $('#opciones-clase').querySelector('.opcion-fuente')?.focus();
+});
 for (const ev of ['dragenter', 'dragover']) zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add('activa'); });
 for (const ev of ['dragleave', 'drop']) zona.addEventListener(ev, () => zona.classList.remove('activa'));
 zona.addEventListener('drop', (e) => { e.preventDefault(); cargarArchivos(e.dataTransfer.files); });
@@ -532,7 +825,7 @@ document.addEventListener('drop', (e) => { if (!e.target.closest('#zona-carga'))
 const buscables = new WeakMap();
 const buscableDe = (s) => {
   let t = buscables.get(s);
-  if (t === undefined) buscables.set(s, t = normalizar(`${s.nombre} ${s.nivel} ${s.anio ?? ''} ${s.fuente ?? ''} ${s.formula ?? ''}`));
+  if (t === undefined) buscables.set(s, t = normalizar(`${s.nombre} ${s.siglas ?? ''} ${s.nivel} ${s.anio ?? ''} ${s.fuente ?? ''} ${s.formula ?? ''}`));
   return t;
 };
 
@@ -591,6 +884,15 @@ function pintarTrabajo() {
   const hay = estado.series.length > 0;
   pintarNavegacion();
   $('#btn-mas-variables').hidden = !estado.paquetes.length;
+  // La fuente activa gobierna lo que se puede cargar desde aquí: se dice y se puede cambiar.
+  const fuente = fuentePorId(estado.fuente);
+  $('#fuente-activa').hidden = !fuente;
+  if (fuente) {
+    const abiertos = paquetesDeFuente(fuente).length;
+    $('#fuente-activa-texto').textContent = `Fuente: ${fuente.siglas ?? fuente.nombre}`
+      + ` · unidad de análisis: ${fuente.unidadCorta}`
+      + (abiertos ? ` · ${abiertos} paquete(s) abierto(s)` : '');
+  }
   // Quien entra solo a evaluar un indicador no necesita el buscador ni la leyenda de códigos,
   // ni las acciones que operan sobre variables que todavía no existen.
   $('#buscar-serie').hidden = !hay;
@@ -615,7 +917,8 @@ function pintarTrabajo() {
   visibles.forEach((s) => tabla.append(cuerpoSerie(s, comps)));
   if (!visibles.length) {
     tabla.append(el('tbody', {}, el('tr', {}, el('td', { colspan: nColumnas, class: 'vacio' },
-      hay ? 'Ninguna variable coincide con la búsqueda.' : 'Aún no hay variables. Carga un ZIP de datos abiertos del INEGI o captura información manualmente.'))));
+      hay ? 'Ninguna variable coincide con la búsqueda.'
+        : `Aún no hay variables. Con «Agregar datos» cargas un ZIP ${fuente ? `del ${fuente.siglas ?? 'INEGI'}` : 'del INEGI'}, traes variables de los paquetes abiertos o capturas cifras a mano.`))));
   }
   const n = estado.seleccion.length;
   pintarAcciones(n);
@@ -701,6 +1004,9 @@ function cuerpoSerie(s, comps) {
     el('td', {},
       pos >= 0 ? el('span', { class: 'letras' }, el('b', {}, LETRAS[pos] ?? '?')) : null,
       el('span', { class: 'serie-nombre' }, s.nombre),
+      // De qué fuente salió la variable: con dos instrumentos abiertos a la vez es lo que
+      // distingue un conteo censal de una estimación de encuesta.
+      s.siglas && el('span', { class: 'etiqueta-tipo fuente', title: fuentePorId(s.siglas)?.nombre ?? s.siglas }, s.siglas),
       etiquetaTipo && el('span', { class: `etiqueta-tipo ${etiquetaTipo[0]}` }, etiquetaTipo[1]),
       el('span', { class: 'serie-meta', title: s.fuente ?? '' }, recortar(meta, 220))),
     el('td', {}, s.nivel),
@@ -1122,10 +1428,9 @@ function abrirEvaluacion(evaluacion = null) {
   $('#dlg-evaluacion').showModal();
 }
 
-// Desde la portada se puede evaluar sin cargar nada: el cuestionario lleva a su propio espacio.
-for (const id of ['#btn-evaluar-otro', '#btn-evaluar-inicio']) {
-  $(id).addEventListener('click', () => abrirEvaluacion());
-}
+// La evaluación de viabilidad se abre desde su propio espacio («Matriz de evaluación»), al que
+// se llega por el encabezado: no necesita datos cargados ni un atajo en la portada.
+$('#btn-evaluar-otro').addEventListener('click', () => abrirEvaluacion());
 formEvaluacion.addEventListener('change', actualizarPrevia);
 formEvaluacion.addEventListener('input', (e) => { if (e.target.id === 'evaluacion-nombre') actualizarPrevia(); });
 
@@ -1344,20 +1649,45 @@ function cerrarGlobos(excepto = null) {
 
 // Cualquier elemento con `data-ayuda` explica para qué sirve al pasar el ratón o al enfocarlo con
 // el teclado: los términos del oficio (.termino) y los botones de la barra de trabajo, cuyo texto
-// no alcanza a decir de qué depende cada acción. El texto puede cambiar (pintarAcciones), así que
-// se lee al mostrarlo, no al registrar el manejador.
-for (const t of document.querySelectorAll('[data-ayuda]')) {
-  const mostrar = () => {
-    if (!t.dataset.ayuda) return;
-    const r = t.getBoundingClientRect();
-    mostrarTooltip(t.dataset.ayuda, r.left - 14, r.top);
-  };
-  for (const evento of ['pointerenter', 'focus']) t.addEventListener(evento, mostrar);
-  for (const evento of ['pointerleave', 'blur']) t.addEventListener(evento, ocultarTooltip);
-  // Un término es solo texto: al tocarlo se muestra su definición. Un botón, en cambio, actúa;
-  // su globo estorbaría encima del diálogo que acaba de abrir.
-  t.addEventListener('click', t.classList.contains('termino') ? mostrar : ocultarTooltip);
+// no alcanza a decir de qué depende cada acción. Los manejadores se delegan en el documento, así
+// que también explican lo que se pinta después (las tarjetas del embudo, la ficha de la fuente);
+// el texto se lee al mostrarlo, no al registrarlo, porque puede cambiar (pintarAcciones).
+const conAyuda = (e) => e.target.closest?.('[data-ayuda]');
+// El elemento cuyo globo se está mostrando: moverse entre un botón y su icono no debe cerrarlo
+// y volverlo a abrir (los eventos delegados sí ven esa entrada y salida; pointerenter no).
+let conGlobo = null;
+function mostrarAyudaDe(t) {
+  if (!t?.dataset.ayuda || t === conGlobo) return;
+  conGlobo = t;
+  const r = t.getBoundingClientRect();
+  mostrarTooltip(t.dataset.ayuda, r.left - 14, r.top);
 }
+function ocultarAyuda(destino) {
+  // Solo se cierra al salir del elemento entero, no al pasar a uno de sus hijos.
+  if (!conGlobo || (destino && conGlobo.contains(destino))) return;
+  cerrarAyuda();
+}
+/** Cierra el globo de ayuda y olvida de quién era, para que vuelva a abrirse al señalarlo. */
+function cerrarAyuda() {
+  conGlobo = null;
+  ocultarTooltip();
+}
+for (const evento of ['pointerover', 'focusin']) {
+  document.addEventListener(evento, (e) => mostrarAyudaDe(conAyuda(e)));
+}
+for (const evento of ['pointerout', 'focusout']) {
+  document.addEventListener(evento, (e) => { if (conAyuda(e)) ocultarAyuda(e.relatedTarget); });
+}
+// Un término es solo texto: al tocarlo se muestra su definición. Un botón, en cambio, actúa;
+// su globo estorbaría encima del diálogo que acaba de abrir.
+document.addEventListener('click', (e) => {
+  const t = conAyuda(e);
+  if (!t) return;
+  if (t.classList.contains('termino')) {
+    conGlobo = null; // al tocar el término, su definición se vuelve a mostrar aunque ya estuviera
+    mostrarAyudaDe(t);
+  } else cerrarAyuda();
+});
 
 document.addEventListener('click', (e) => {
   const boton = e.target.closest('.globo-boton');
@@ -1393,11 +1723,12 @@ document.addEventListener('keydown', (e) => {
 // Inicio
 // ---------------------------------------------------------------------------
 for (const b of document.querySelectorAll('[data-cerrar]')) b.addEventListener('click', () => b.closest('dialog').close());
-for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', () => { ocultarTooltip(); cerrarGlobos(); });
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', () => { cerrarAyuda(); cerrarGlobos(); });
 vigilarDialogos();
 
 construirCuestionario();
 leerCache();
+pintarEmbudo();
 pintarTrabajo();
 pintarPerfil();
 api.sesion().then((p) => {

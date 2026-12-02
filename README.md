@@ -2,7 +2,33 @@
 
 Portal público para procesar los **paquetes de datos abiertos (CSV/ZIP) del INEGI**, crear
 indicadores, generar mapas coropléticos por entidad y descargar los resultados. Los ZIP se
-procesan **en el navegador**: no se suben al servidor. Se admiten dos formatos:
+procesan **en el navegador**: no se suben al servidor.
+
+## Las tres fuentes y el embudo
+
+El portal está pensado para tres instrumentos del INEGI y **pregunta cuál se va a usar antes de
+cargar nada**, porque no se procesan igual: cambia la unidad de análisis, el formato del paquete
+y, por tanto, lo que se puede calcular. El embudo de la portada hace dos preguntas —
+**¿censo o encuesta?** y, si es censo, **¿estatal o federal?** — y después muestra la ficha de la
+fuente (qué mide, unidad de análisis, ediciones verificadas, si hay mapa y qué permite y qué no)
+junto a la zona de carga, que sigue bloqueada mientras no haya fuente elegida.
+
+| Fuente | Rama del embudo | Unidad de análisis | Formato | Mapa |
+|---|---|---|---|---|
+| **CNGE** · Censo Nacional de Gobiernos Estatales | Censo → Estatal | Entidad federativa | Conteos ya agregados, un ZIP por módulo | Sí |
+| **CNGF** · Censo Nacional de Gobierno Federal | Censo → Federal | Institución de la APF | Conteos ya agregados, un ZIP por módulo | No |
+| **ENCIG** · Encuesta Nacional de Calidad e Impacto Gubernamental | Encuesta | Entidad federativa (18 años y más, ciudades de 100 mil habitantes o más) | Microdatos, un solo ZIP con la encuesta completa | Sí |
+
+Ediciones verificadas con paquetes reales: **CNGE y CNGF 2024 y 2025** (los 36 módulos) y
+**ENCIG 2023 y 2025**. Otros años del mismo programa funcionan igual mientras el INEGI no cambie
+la estructura. Quien necesite otro programa (CNGM, CNPJE, ENVIPE…) tiene en el primer paso la
+opción **«Tengo otro paquete de datos abiertos del INEGI»**, que acepta cualquier ZIP con la misma
+estructura sin las comprobaciones propias de las tres fuentes.
+
+Al cargar, el portal **comprueba que el ZIP sea de la fuente elegida** (lo reconoce por los
+archivos del paquete, no por el nombre del archivo). Si es de otra de las tres, no lo procesa con
+las reglas equivocadas: ofrece cambiar de fuente, conservando lo que ya está en el espacio de
+trabajo. Los dos formatos que sabe leer son:
 
 - **Censos de gobierno** (CNGE, CNGF…): tablas de conteos ya agregados por entidad o institución.
   Las **categorías de cada tabla son columnas** de una sola variable (tipo de sanción, rango de
@@ -12,10 +38,12 @@ procesan **en el navegador**: no se suben al servidor. Se admiten dos formatos:
   columnas** (Sí, No, Mucha confianza…), estimadas con el factor de expansión que publica el
   INEGI, igual que Hombres y Mujeres lo son de una variable de censo.
 
+## Los espacios del portal
+
 El portal tiene **tres espacios**, cada uno con su sección en el encabezado (la sección activa se
 marca y lleva la cuenta de lo que contiene; al recargar se vuelve a la última que se usó):
 
-- **Inicio**: qué es el portal, los tres pasos y la zona de carga del ZIP.
+- **Inicio**: qué es el portal, el embudo de fuente con su ficha y la zona de carga del ZIP.
 - **Variables** (el espacio de trabajo): carga ZIP, selecciona variables (con desagregación
   opcional en filas o en columnas), crea tablas e indicadores, ve mapas y descarga
   CSV/Excel/SVG/PNG. Todo queda en una caché temporal de la pestaña.
@@ -124,9 +152,12 @@ En plataformas *serverless* el límite por envío lo fija la plataforma (en Netl
 
 ## Uso
 
-1. Descarga de [inegi.org.mx/datosabiertos](https://www.inegi.org.mx/datosabiertos/) el ZIP en CSV
-   de un censo de gobierno y arrástralo al recuadro (puedes cargar varios).
-2. Selecciona variables. Cada tabla puede **desagregarse** por una columna de catálogo (sexo, tipo
+1. **Elige la fuente**: ¿censo o encuesta? Y, si es censo, ¿estatal o federal? La ficha que
+   aparece dice qué mide ese instrumento, cuál es su unidad de análisis y qué permite y qué no.
+2. Descarga el ZIP **en CSV** del programa y año que indique la ficha (el enlace lleva a la página
+   del programa en el sitio del INEGI) y arrástralo al recuadro. En los censos puedes cargar varios
+   módulos o años; la encuesta viene en un solo ZIP completo.
+3. Selecciona variables. Cada tabla puede **desagregarse** por una columna de catálogo (sexo, tipo
    de trámite, pueblo indígena, institución…), **en filas** o **en columnas**:
    - **En filas** (como hasta ahora): una fila por unidad y categoría (Aguascalientes · Hombre,
      Aguascalientes · Mujer…). Cada fila se calcula por separado, así que un indicador no puede
@@ -142,7 +173,7 @@ En plataformas *serverless* el límite por envío lo fija la plataforma (en Netl
      categorías: los códigos del INEGI y las sumas parciales se resuelven igual que sin desagregar.
 
    "Número de registros" sirve para preguntas Sí/No.
-3. En el espacio de trabajo cada tarjeta muestra el **total agregado** (suma de todas sus
+4. En el espacio de trabajo cada tarjeta muestra el **total agregado** (suma de todas sus
    observaciones) y sus columnas (hombres y mujeres, o las categorías de la tabla); «Ver valores»
    despliega el detalle.
    La barra separa lo que siempre se puede hacer —**Agregar datos** (menú: cargar otro ZIP, traer
@@ -158,7 +189,7 @@ En plataformas *serverless* el límite por envío lo fija la plataforma (en Netl
    SVG o PNG, **con o sin título**: sin él se quitan título, subtítulo y la banda que ocupan, para
    pegarlo en un documento que ya los lleva, y la línea de la fuente se conserva) y, con
    sesión de administración, **Guardar en base de datos**.
-4. Códigos del INEGI que se conservan: NA (no aplica), NSS (no cuenta con elementos para
+5. Códigos del INEGI que se conservan: NA (no aplica), NSS (no cuenta con elementos para
    responder), ND (no disponible), NP (no publicable). `*` = suma parcial (se omitieron registros
    NSS/ND/NP); `—` = la fuente no trae ese dato.
 
@@ -167,8 +198,9 @@ En plataformas *serverless* el límite por envío lo fija la plataforma (en Netl
 ```
 src/            servidor: app.js (Express, seguridad, API), sesion.js, supabase.js, validacion.js, config.js
 public/         portal estático
-  js/core/      núcleo isomorfo: columnas y texto (compartidos, sin dependencias), csv, zip,
-                inegi, encig, agregacion, paquete, indicadores, exportar, manual, viabilidad, entidades
+  js/core/      núcleo isomorfo: columnas, texto y fuentes (compartidos, sin dependencias), csv,
+                zip, inegi, encig, agregacion, paquete, indicadores, exportar, manual, viabilidad,
+                entidades. fuentes.js describe las tres fuentes y es de donde sale el embudo
   js/           interfaz: app.js, procesador(.worker).js, mapa.js, ui.js, api.js
   data/         mexico-estados.json (generado con scripts/construir-mapa.js desde Natural Earth)
 db/schema.sql   esquema de Supabase
