@@ -77,6 +77,9 @@ npm run dev               # http://localhost:3000, con recarga automática
 Sin variables de Supabase el portal funciona completo para el perfil usuario; el acceso de
 administración y las series guardadas aparecen deshabilitados.
 
+Con Docker no hace falta instalar Node: `docker compose --profile dev up --build`
+(ver [Docker Compose](#docker-compose)).
+
 | Comando | Qué hace |
 |---|---|
 | `npm run dev` | Servidor de desarrollo con recarga automática (lee `.env`) |
@@ -150,6 +153,36 @@ En todos los casos: sirve el portal por **HTTPS**, define `NODE_ENV=production`,
 `SESSION_SECRET` largo y `TRUST_PROXY=1` si hay un proxy delante. Comprobación de salud: `GET /healthz`.
 En plataformas *serverless* el límite por envío lo fija la plataforma (en Netlify, 6 MB).
 
+### Docker Compose
+
+`docker-compose.yml` construye el `Dockerfile` de la raíz y lee `.env` si existe (es opcional: sin
+Supabase el portal levanta igual, sin administración). En marcha solo queda el portal: el servidor
+no procesa los ZIP —eso ocurre en el navegador— y la base de datos es Supabase, un servicio
+administrado, así que no hay nada más que levantar en local. Los demás perfiles son tareas
+puntuales que terminan y se eliminan.
+
+| Comando | Qué hace |
+|---|---|
+| `docker compose up --build` | Portal como en producción en `http://localhost:3000` (`PORT` del `.env` cambia el puerto publicado) |
+| `docker compose --profile dev up --build` | Desarrollo: `src/` y `public/` montados desde el repositorio con recarga automática |
+| `docker compose --profile test run --rm pruebas` | Ejecuta `npm test` dentro del contenedor |
+| `docker compose --profile admin run --rm admin correo@dominio.mx` | Crea o promueve una cuenta de administración (requiere Supabase en `.env`) |
+| `docker compose down` | Detiene y elimina los contenedores |
+
+Detalles que conviene saber:
+
+- El servicio `portal` fuerza `NODE_ENV=production` y el puerto 3000 **dentro** del contenedor, así
+  que un `.env` de desarrollo no lo cambia; el resto de las variables (`SUPABASE_*`,
+  `SESSION_SECRET`, `TRUST_PROXY`…) sí salen del `.env`. El contenedor corre como usuario `node`,
+  en **solo lectura** y sin capacidades extra, y la comprobación de salud es `GET /healthz`.
+- En `dev` las dependencias son las de la imagen: si cambias `package.json`, reconstruye
+  (`--build`). La recarga no se dispara con editores que reemplazan el archivo en lugar de
+  escribirlo (`sed -i`, por ejemplo); en ese caso reinicia el servicio.
+- La prueba de paquetes reales del INEGI se omite si no hay ZIP. Para incluirla, descomenta en
+  `docker-compose.yml` el montaje `../INEGI:/datos:ro` del servicio `pruebas` (`INEGI_DIR=/datos`).
+- `npm run db:setup` no tiene servicio porque necesita salida al puerto 5432 y la dependencia de
+  desarrollo `pg`, que no va en la imagen: usa Supabase → *SQL Editor* con `db/schema.sql`.
+
 ## Uso
 
 1. **Elige la fuente**: ¿censo o encuesta? Y, si es censo, ¿estatal o federal? La ficha que
@@ -206,6 +239,7 @@ public/         portal estático
 db/schema.sql   esquema de Supabase
 scripts/        db-setup, crear-admin, construir-mapa, construir-sitio (build para Netlify)
 netlify/        functions/api.mjs: la API como función de Netlify (configuración en netlify.toml)
+Dockerfile      imagen de producción; docker-compose.yml añade los perfiles dev, test y admin
 test/           pruebas (node:test)
 docs/           análisis y arquitectura
 ```

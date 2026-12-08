@@ -1,0 +1,90 @@
+# Orquestación con Docker Compose. Construye el `Dockerfile` de la raíz y toma las variables de
+# `.env` si existe (opcional: sin Supabase el portal funciona, pero sin administración).
+#
+#   docker compose up --build                         Portal como en producción → http://localhost:3000
+#   docker compose --profile dev up --build            Desarrollo con recarga automática (código montado)
+#   docker compose --profile test run --rm pruebas     Pruebas (npm test) dentro del contenedor
+#   docker compose --profile admin run --rm admin correo@dominio.mx   Crea o promueve administrador
+#   docker compose down                                Detiene y limpia
+#
+# En marcha solo queda el portal (`dev` es su equivalente de desarrollo): el servidor no procesa los
+# ZIP —eso ocurre en el navegador— y la base de datos es Supabase, un servicio administrado, así que
+# no hay nada más que levantar. Los otros perfiles son tareas puntuales que terminan y se eliminan.
+
+name: cicm-portal-inegi
+
+# Base común: misma imagen y mismas variables para todos los servicios.
+x-comun: &comun
+  build: .
+  image: cicm-portal-inegi:local
+  init: true
+  env_file:
+    - path: .env
+      required: false
+
+services:
+  # Portal como se sirve en público. Detrás de un proxy inverso con HTTPS, define TRUST_PROXY=1.
+  portal:
+    <<: *comun
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOST: 0.0.0.0
+    ports:
+      - "${PORT:-3000}:3000"
+    restart: unless-stopped
+    stop_grace_period: 10s
+    # El servidor no escribe en disco: contenedor de solo lectura y sin privilegios extra.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # Desarrollo: node --watch con src/ y public/ montados desde el repositorio (solo lectura).
+  # Las dependencias son las de la imagen; tras cambiar package.json hay que reconstruir (--build).
+  # Se invoca node en lugar de `npm run dev` porque --watch falla si no existe el .env que busca
+  # --env-file-if-exists, y aquí las variables llegan por el entorno del contenedor.
+  dev:
+    <<: *comun
+    profiles: [dev]
+    command: ["node", "--watch", "src/server.js"]
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      HOST: 0.0.0.0
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - ./src:/app/src:ro
+      - ./public:/app/public:ro
+      - ./package.json:/app/package.json:ro
+
+  # Pruebas. La prueba de paquetes reales del INEGI se omite si no hay ZIP: para incluirla,
+  # descomenta el montaje y los ZIP quedan en /datos (INEGI_DIR).
+  pruebas:
+    <<: *comun
+    profiles: [test]
+    command: ["npm", "test"]
+    environment:
+      NODE_ENV: development
+      INEGI_DIR: /datos
+    volumes:
+      - ./src:/app/src:ro
+      - ./public:/app/public:ro
+      - ./test:/app/test:ro
+      - ./netlify:/app/netlify:ro
+      - ./package.json:/app/package.json:ro
+      # - ../INEGI:/datos:ro
+
+  # Tarea puntual: crea o promueve una cuenta de administración (requiere Supabase en .env).
+  # El correo se pasa como argumento: docker compose --profile admin run --rm admin correo@dominio.mx
+  admin:
+    <<: *comun
+    profiles: [admin]
+    entrypoint: ["node", "scripts/crear-admin.js"]
+    command: []
+    volumes:
+      - ./scripts:/app/scripts:ro
