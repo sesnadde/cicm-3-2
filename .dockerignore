@@ -6,3 +6,11 @@ test
 docs
 scripts
 *.zip
+# No hacen falta en la imagen (el contexto de construcción viaja al daemon)
+docker-compose*.yml
+compose*.yml
+dist
+.netlify
+coverage
+*.docx
+*.pdf
