@@ -74,7 +74,7 @@ Columnas: `COLUMNA, DESCRIPCION, ORIGEN, TIPO_DATO, LONGITUD, CODIGO_VALIDO`. El
 |---|---|---|
 | `0-999999999999999, NA, NSS, ND, NP, NULL` | 1 353 | **conteo**: se suma |
 | `1, NA, NSS, ND, NP, NULL` | 187 | **marca** (1 = sí): se suma = registros marcados |
-| `0 al 98`, `1 al 999`… (Numérico) | 182 | **código de catálogo**: dimensión para desagregar |
+| `0 al 98`, `1 al 999`… (Numérico) | 182 | **código de catálogo**: pregunta de respuesta cerrada (y dimensión) |
 | `01 al 99` | 166 | claves geográficas `cvegeo`, `cve_ent` |
 | `0-5000`, `0-100`, `18-99`… | 91 | identificadores, años, edades: no se suman |
 | vacío | 127 | texto libre (`nombre1`…) |
@@ -93,8 +93,25 @@ Todas las columnas numéricas tienen catálogo con el mismo nombre (`catalogos/<
 La clave de entidad se normaliza a dos dígitos, venga como `01` (texto, 2025) o como `1`
 (numérico, `entidad_a`), y el nombre de la entidad sale del catálogo de esa misma columna.
 `cve_ent` usa claves 01–32 más 34 (No identificado) y 99 (No especificado); `entidad_a` añade 99;
-el mapa solo dibuja 01–32. Otras columnas de catálogo (`autoinst_y`, `tramitse_r`, `puebindi_c`, `rnspni1`…) son
-**dimensiones** por las que se puede desagregar; `nombre1` (texto) también.
+el mapa solo dibuja 01–32.
+
+**Las preguntas de respuesta cerrada son variables, no desagregaciones.** Otras columnas de
+catálogo (`rnspni1`, `sexo_j`, `regicont_f`, `tramitse_r`…) no traen una cantidad: traen lo que
+contestó cada registro. En las tablas de entes del censo estatal cada registro es una institución
+y esas columnas **son la pregunta**: `m1s12p1` tiene `rnspni1` (cuadro general de clasificación
+archivística), `rnspni2` (catálogo de disposición documental) y `rnspni3` (sistema automatizado de
+gestión documental), y lo que se quiere ver de cada una es cuántas instituciones contestaron Sí,
+No, No identificado… Por eso cada una es **una variable** que se marca en la lista, con una
+columna por respuesta y `total` = registros de la unidad, que es el denominador natural de un
+indicador (`A.si / A.total * 100`). Solo salen las respuestas que alguien contestó (un catálogo
+trae opciones que nadie eligió) más, al final, lo que aparece en los datos sin estar en el
+catálogo o sin respuesta: la suma de las columnas es siempre el total.
+
+Esas mismas columnas siguen ofreciéndose como **dimensión** cuando la tabla trae además
+cantidades que desglosar por ellas (`m1s12p2`: existencia del área operativa × cantidad de áreas;
+`m1s5p5cp2`: ingresos por sexo). En una tabla de puras preguntas la única desagregación que queda
+es `nombre1`, la institución, y esa solo puede ir **en filas**: sin catálogo son cientos de
+categorías y en columnas la tabla rebasaría el tope.
 
 **Desagregar en filas o en columnas.** No todas las tablas publican el sexo en columnas: en
 `m1s5p5cp2` (titulares de los OIC) o en cualquier tabla con una columna `sexo` de catálogo, el
@@ -151,12 +168,36 @@ Cada columna recibe una clave escribible en una fórmula (`A.amonestacion_public
 etiqueta; si choca con una reservada se numera (`A.mujeres_2` para la categoría "Mujeres" de una
 marca).
 
+**Paso 5 · cómo se nombra.** Cada variable lleva dos campos distintos: `pregunta`, el asunto de la
+tabla (el CONTENIDO del índice, sin el periodo), y `nombre`, solo lo que la distingue dentro de
+ella ("Hombres", "Existencia de algún código de ética propio", "Número de registros"). Antes los
+dos iban concatenados: las tres variables de `m1s5p1` se llamaban con 216, 219 y 193 caracteres,
+de los que 171 eran la misma pregunta repetida, en cada fila de la matriz y en cada encabezado de
+las tablas descargadas. Separadas, la pregunta ocupa 125 caracteres (una vez) y los nombres, 42,
+45 y 19. La pregunta aparece una sola vez: en su propia columna
+de la matriz y de la descarga en formato largo, y encabezando el grupo en la ventana de selección. Donde la serie va suelta y no hay dónde ponerla (el encabezado de una
+columna de la tabla ancha, la definición de una letra de la fórmula, el título del mapa) se
+vuelven a unir con `nombreCompleto()`.
+
+El periodo que se quita del título incluye "al momento de la aplicación del cuestionario", no solo
+"al cierre del año X" y "durante el año X": es el momento de referencia de toda la familia de
+preguntas de existencia, y dejaba cuarenta caracteres idénticos en el nombre de cada una.
+
+Pregunta y nombre, juntos, identifican a la variable: es la llave con la que el espacio de trabajo
+evita duplicados y con la que la base de datos reemplaza una serie guardada (`series_unica`). El
+nombre por sí solo ya no es único —dos tablas tienen cada una su "Total"— y no tiene por qué serlo.
+
 Resultado en los 8 paquetes: **445 variables** en vez de 1 079. De ellas, 189 traen columnas
 propias (6,6 en promedio) y cubren 86 de las 157 tablas; 33 de esas familias no tienen total
 publicado (los rubros marcados, sobre todo) y dejan esa columna en "—"; 99 son variables simples
 (33 con sexo, 15 solo con sexos porque la fuente no publica el total); y 157 son **Número de registros**
-(una por tabla), que combinada con una desagregación permite analizar las 17 tablas puramente
-categóricas (p. ej. "Existencia de código de ética: Sí/No" por entidad).
+(una por tabla).
+
+A esas se suman las **preguntas de respuesta cerrada** (§3), que antes solo se podían ver
+desagregando el número de registros: 281 variables en las 247 tablas del CNGE 2025 y 139 en las
+114 del CNGF 2025. Son las únicas variables de 43 y 15 tablas respectivamente —las que no
+publican ninguna cantidad, como "Existencia de código de ética: Sí/No" por entidad—, que así
+dejan de depender de una desagregación para analizarse.
 
 ## 5. Valores especiales y trampas detectadas
 

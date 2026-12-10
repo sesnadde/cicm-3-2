@@ -12,11 +12,16 @@ export function paqueteEstatal({ prefijo = '', codificar = strToU8, separador = 
     'catalogos/cve_ent_cnge2025.csv': 'cvegeo,cve_ent,nom_ent\n01,01,Aguascalientes\n02,02,Baja California\n09,09,Ciudad de México\n',
     'catalogos/tramitse_r_cnge2025.csv': 'tramitse_r,descrip\n1,Pago de impuestos\n2,"Licencia de construcción, obra"\n',
     'catalogos/sexo_cnge2025.csv': 'sexo,descrip\n1,Hombre\n2,Mujer\n',
+    // Preguntas de respuesta cerrada (como rnspni1 en el censo estatal): el catálogo trae
+    // opciones que nadie contestó y la clave viene unas veces con cero a la izquierda.
+    'catalogos/rnspni1_cnge2025.csv': 'rnspni1,descrip\n0,No aplica\n1,Sí\n3,No\n9,No identificado\n',
+    'catalogos/rnspni2_cnge2025.csv': 'rnspni2,descrip\n0,No aplica\n1,Sí\n3,No\n9,No identificado\n',
     'conjunto_de_datos/0_indice_cnge2025.csv':
       'ARCHIVO,CONTENIDO\n' +
       'm1s1p9,"Personal adscrito a las instituciones de la Administración Pública, según régimen de contratación y sexo, al cierre del año 2024."\n' +
       'm1s2p1,"Solicitudes recibidas de trámites, según tipo de trámite, durante el año 2024."\n' +
       'm1s5p5cp2,"Personas titulares de los órganos internos de control, según características, al cierre del año 2024."\n' +
+      'm1s12p1,"Existencia de mecanismos de control archivístico en las instituciones, al cierre del año 2024."\n' +
       'm9s9p9,"Tabla del índice sin archivos"\n',
     'diccionario_de_datos/diccionario_de_datos_m1s1p9_cnge2025.csv':
       DIC +
@@ -62,6 +67,22 @@ export function paqueteEstatal({ prefijo = '', codificar = strToU8, separador = 
       `ingbrut,Ingresos brutos mensuales (pesos) - Total,${CONTEO}\n`,
     'conjunto_de_datos/m1s5p5cp2_cnge2025.csv':
       'cvegeo,cve_ent,sexo,ingbrut\n01,01,1,1218883\n01,01,2,632817\n02,02,1,NSS\n02,02,2,500\n09,09,1,700\n',
+    // Tabla de puras preguntas (como las de entes del censo estatal): cada registro es una
+    // institución y cada columna dice qué contestó. No hay nada que sumar.
+    'diccionario_de_datos/diccionario_de_datos_m1s12p1_cnge2025.csv':
+      DIC +
+      'cvegeo,Clave geoestadística concatenada,SECC XII. 1,Carácter,2,01 al 99\n' +
+      'cve_ent,Clave del AGEE,SECC XII. 1,Carácter,2,01 al 99\n' +
+      'numeral,Identificador,SECC XII. 1,Carácter,4,0-5000\n' +
+      'nombre1,Nombre de las instituciones,SECC XII. 1,Carácter,2500,\n' +
+      'rnspni1,Cuadro general de clasificación archivística,SECC XII. 1,Numérico,2,0 al 98\n' +
+      'rnspni2,Catálogo de disposición documental,SECC XII. 1,Numérico,2,0 al 98\n',
+    'conjunto_de_datos/m1s12p1_cnge2025.csv':
+      'cvegeo,cve_ent,numeral,nombre1,rnspni1,rnspni2\n' +
+      '01,01,1,DESPACHO,1,1\n' +
+      '01,01,2,SECRETARIA,3,01\n' + // «01» y «1» son la misma respuesta
+      '01,01,3,INSTITUTO,,9\n' + // sin respuesta: tampoco se pierde de vista
+      '02,02,1,DESPACHO,9,3\n',
   };
   return zipSync(Object.fromEntries(Object.entries(a).map(([k, v]) => [(prefijo + k).replaceAll('/', separador), codificar(v)])));
 }

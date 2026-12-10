@@ -3,7 +3,7 @@
 import { createClient } from '@supabase/supabase-js';
 
 const SIN_SESION = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
-const COLUMNAS_LISTA = 'id,tipo,nombre,nivel,anio,periodo,fuente,formula,desagregacion,n_filas,actualizado_en';
+const COLUMNAS_LISTA = 'id,tipo,pregunta,nombre,nivel,anio,periodo,fuente,formula,desagregacion,n_filas,actualizado_en';
 
 export function crearServicios({ url, clavePublica, claveServicio }) {
   const admin = createClient(url, claveServicio, SIN_SESION);
@@ -41,7 +41,7 @@ export function crearServicios({ url, clavePublica, claveServicio }) {
     },
     async guardar(series, usuarioId) {
       const filas = series.map((s) => ({ ...s, n_filas: s.filas.length, guardado_por: usuarioId, actualizado_en: new Date().toISOString() }));
-      const { data, error } = await admin.from('series').upsert(filas, { onConflict: 'nombre,nivel,anio,desagregacion' }).select('id,nombre');
+      const { data, error } = await admin.from('series').upsert(filas, { onConflict: 'pregunta,nombre,nivel,anio,desagregacion' }).select('id,nombre');
       if (error) throw error;
       return data;
     },

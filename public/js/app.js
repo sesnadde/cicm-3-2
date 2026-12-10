@@ -3,7 +3,7 @@
 import { $, el, aviso, celdaValor, descargar, fechaArchivo, mostrarTooltip, normalizar, ocultarTooltip, recortar, vigilarDialogos } from './ui.js';
 import { cargarZip, calcular, descartarPaquete } from './procesador.js';
 import { calcularIndicador, calcularIndicadorTotal } from './core/indicadores.js';
-import { columnasConDatos, componentesDe, componentesPresentes, etiquetaTotal, etiquetasComponentes, resumenDe } from './core/agregacion.js';
+import { columnasConDatos, componentesDe, componentesPresentes, etiquetaTotal, etiquetasComponentes, nombreCompleto, resumenDe } from './core/agregacion.js';
 import { aCsv, aXlsx, filasAnchas, filasLargas } from './core/exportar.js';
 import {
   CASOS_EJEMPLO, CITA, CRITERIOS, ESCALA, PUNTAJE_MAXIMO,
@@ -41,7 +41,10 @@ const estado = {
 };
 
 const nuevoId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-const llaveSerie = (s) => JSON.stringify([s.nombre, s.nivel, s.anio ?? null, s.desagregacion ?? null]);
+// Dos series son la misma si coinciden pregunta, variable, nivel, año y desagregación: desde que
+// el nombre no arrastra la pregunta, ella es parte de lo que identifica a la serie (dos tablas
+// distintas tienen su propia variable «Total»). Es la misma llave que la de la base de datos.
+const llaveSerie = (s) => JSON.stringify([s.pregunta ?? null, s.nombre, s.nivel, s.anio ?? null, s.desagregacion ?? null]);
 const seleccionadas = () => estado.seleccion.map((id) => estado.series.find((s) => s.id === id)).filter(Boolean);
 const esAdmin = () => estado.perfil.rol === 'admin';
 
@@ -599,10 +602,24 @@ function pintarSeleccion(paqueteAbierto) {
         const modo = el('select', {
           class: 'campo modo',
           'aria-label': `Cómo desagregar ${t.clave}`,
-          title: 'En filas: una fila por unidad y categoría. En columnas: una columna por categoría, para comparar categorías de la misma unidad en un indicador (A.mujeres / A.total * 100) y en el mapa.',
         }, el('option', { value: 'filas' }, 'en filas'), el('option', { value: 'columnas' }, 'en columnas'));
+        // La desagregación por institución (sin catálogo) son cientos de categorías: en columnas
+        // la tabla no cabría, así que esa opción se bloquea en vez de fallar al calcular.
+        const soloFilas = (columna) => Boolean(columna) && (t.dimensiones.find((d) => d.columna === columna)?.soloFilas ?? false);
+        const ajustarModo = () => {
+          const columna = select.value;
+          const bloqueado = soloFilas(columna);
+          modo.disabled = !columna || bloqueado;
+          modo.title = bloqueado
+            ? 'Esta desagregación solo puede ir en filas: una columna por institución haría la tabla demasiado ancha.'
+            : 'En filas: una fila por unidad y categoría. En columnas: una columna por categoría, para comparar categorías de la misma unidad en un indicador (A.mujeres / A.total * 100) y en el mapa.';
+          if (modo.disabled) {
+            modo.value = 'filas';
+            modosDesagregacion.delete(llaveTabla);
+          }
+        };
         modo.value = modosDesagregacion.get(llaveTabla) ?? 'filas';
-        modo.disabled = !elegida;
+        ajustarModo();
         modo.addEventListener('change', () => {
           if (modo.value === 'columnas') modosDesagregacion.set(llaveTabla, 'columnas');
           else modosDesagregacion.delete(llaveTabla);
@@ -610,11 +627,7 @@ function pintarSeleccion(paqueteAbierto) {
         select.addEventListener('change', () => {
           if (select.value) desagregaciones.set(llaveTabla, select.value);
           else desagregaciones.delete(llaveTabla);
-          modo.disabled = !select.value;
-          if (!select.value) {
-            modo.value = 'filas';
-            modosDesagregacion.delete(llaveTabla);
-          }
+          ajustarModo();
         });
         detalles.append(el('label', { class: 'desagregar' }, 'Desagregar:', select, modo));
       }
@@ -733,6 +746,9 @@ function construirSerie(estructura, resultado) {
   return {
     id: nuevoId(),
     tipo: 'variable',
+    // El asunto de la tabla (o la pregunta de la encuesta) va aparte del nombre de la variable:
+    // en la matriz tiene su propia columna y en las descargas, la suya.
+    pregunta: variable.pregunta ?? null,
     nombre: variable.nombre + (dim ? ` (por ${dim.etiqueta.toLowerCase()})` : ''),
     // De qué instrumento salió: en el espacio de trabajo pueden convivir variables de varias
     // fuentes y la cifra no significa lo mismo en cada una (conteo censal o estimación).
@@ -825,7 +841,7 @@ document.addEventListener('drop', (e) => { if (!e.target.closest('#zona-carga'))
 const buscables = new WeakMap();
 const buscableDe = (s) => {
   let t = buscables.get(s);
-  if (t === undefined) buscables.set(s, t = normalizar(`${s.nombre} ${s.siglas ?? ''} ${s.nivel} ${s.anio ?? ''} ${s.fuente ?? ''} ${s.formula ?? ''}`));
+  if (t === undefined) buscables.set(s, t = normalizar(`${s.nombre} ${s.pregunta ?? ''} ${s.siglas ?? ''} ${s.nivel} ${s.anio ?? ''} ${s.fuente ?? ''} ${s.formula ?? ''}`));
   return t;
 };
 
@@ -908,10 +924,11 @@ function pintarTrabajo() {
   // El nombre de cada columna lo pone la serie: las clásicas (Total, Hombres, Mujeres) o las
   // respuestas de la pregunta cuando viene de una encuesta (Sí, No, Mucha confianza…).
   const etiquetas = etiquetasComponentes(visibles);
-  const nColumnas = 5 + comps.length + 1;
+  const nColumnas = 6 + comps.length + 1;
   $('#encabezado-trabajo').replaceChildren(
     el('th', { class: 'col-check' }, $('#check-todas')),
-    el('th', {}, 'Variable'), el('th', {}, 'Nivel'), el('th', {}, 'Año'), el('th', {}, 'Estado/Institución'),
+    el('th', {}, 'Variable'), el('th', { class: 'col-pregunta' }, 'Pregunta'),
+    el('th', {}, 'Nivel'), el('th', {}, 'Año'), el('th', {}, 'Estado/Institución'),
     ...comps.map((c) => el('th', { class: 'num' }, etiquetas[c] ?? c)),
     el('th', { class: 'col-accion', 'aria-label': 'Eliminar' }));
   visibles.forEach((s) => tabla.append(cuerpoSerie(s, comps)));
@@ -951,11 +968,12 @@ $('#buscar-serie').addEventListener('input', (e) => {
 });
 
 function cuerpoSerie(s, comps) {
-  const nColumnas = comps.length + 6; // casilla, variable, nivel, año, unidad … y la de acciones
+  const nColumnas = comps.length + 7; // casilla, variable, pregunta, nivel, año, unidad … y la de acciones
   const tbody = el('tbody');
   const pos = estado.seleccion.indexOf(s.id);
   const abierta = estado.abiertas.has(s.id);
-  const check = el('input', { type: 'checkbox', checked: pos >= 0, 'aria-label': `Seleccionar ${s.nombre}` });
+  const completo = nombreCompleto(s);
+  const check = el('input', { type: 'checkbox', checked: pos >= 0, 'aria-label': `Seleccionar ${completo}` });
   check.addEventListener('change', () => {
     estado.seleccion = check.checked ? [...estado.seleccion, s.id] : estado.seleccion.filter((x) => x !== s.id);
     guardarCache();
@@ -964,7 +982,7 @@ function cuerpoSerie(s, comps) {
   // Un mapa por categoría solo tiene sentido con pocas categorías (no, p. ej., una por institución).
   const tieneEntidades = s.nivel === 'Estatal' && s.filas.some((f) => ENTIDADES[f.clave])
     && new Set(s.filas.map((f) => f.categoria ?? '')).size <= MAX_CATEGORIAS_MAPA;
-  const quitar = el('button', { type: 'button', class: 'boton-icono eliminar', title: `Eliminar «${s.nombre}» del espacio de trabajo`, 'aria-label': `Eliminar ${s.nombre}` });
+  const quitar = el('button', { type: 'button', class: 'boton-icono eliminar', title: `Eliminar «${completo}» del espacio de trabajo`, 'aria-label': `Eliminar ${completo}` });
   quitar.addEventListener('click', () => {
     estado.series = estado.series.filter((x) => x.id !== s.id);
     estado.seleccion = estado.seleccion.filter((x) => x !== s.id);
@@ -1003,12 +1021,16 @@ function cuerpoSerie(s, comps) {
     el('td', { class: 'col-check' }, check),
     el('td', {},
       pos >= 0 ? el('span', { class: 'letras' }, el('b', {}, LETRAS[pos] ?? '?')) : null,
-      el('span', { class: 'serie-nombre' }, s.nombre),
+      el('span', { class: 'serie-nombre', title: completo }, s.nombre),
       // De qué fuente salió la variable: con dos instrumentos abiertos a la vez es lo que
       // distingue un conteo censal de una estimación de encuesta.
       s.siglas && el('span', { class: 'etiqueta-tipo fuente', title: fuentePorId(s.siglas)?.nombre ?? s.siglas }, s.siglas),
       etiquetaTipo && el('span', { class: `etiqueta-tipo ${etiquetaTipo[0]}` }, etiquetaTipo[1]),
       el('span', { class: 'serie-meta', title: s.fuente ?? '' }, recortar(meta, 220))),
+    // El asunto de la tabla, en su propia columna: se repite en todas las variables de la misma
+    // tabla, así que dentro del nombre solo hacía larguísima cada fila. Completo, en el título.
+    el('td', { class: 'col-pregunta', title: s.pregunta ?? '' },
+      s.pregunta ? el('span', { class: 'pregunta-texto' }, recortar(s.pregunta, 220)) : el('span', { class: 'sin-dato' }, '—')),
     el('td', {}, s.nivel),
     el('td', {}, s.anio ?? '—'),
     el('td', {},
@@ -1031,7 +1053,7 @@ function cuerpoSerie(s, comps) {
   if (abierta && !sinDetalle) {
     const limite = estado.completas.has(s.id) ? Infinity : FILAS_VISIBLES;
     for (const f of s.filas.slice(0, limite)) {
-      tbody.append(el('tr', { class: 'fila-valor' }, el('td'), el('td'), el('td'), el('td'),
+      tbody.append(el('tr', { class: 'fila-valor' }, el('td'), el('td'), el('td'), el('td'), el('td'),
         el('td', {}, f.unidad, f.categoria ? el('span', { class: 'serie-meta categoria' }, f.categoria) : null),
         ...comps.map((c) => celdaValor(f[c])), el('td', { class: 'col-accion' })));
     }
@@ -1176,7 +1198,7 @@ $('#btn-indicador').addEventListener('click', () => {
   const porLetra = series.map(columnasConDatos);
   $('#indicador-letras').replaceChildren(...series.map((s, i) => el('li', {},
     el('b', {}, LETRAS[i]), el('div', { class: 'letra-detalle' },
-      el('span', {}, `${s.nombre} (${s.nivel}${s.anio ? `, ${s.anio}` : ''})`),
+      el('span', {}, `${nombreCompleto(s)} (${s.nivel}${s.anio ? `, ${s.anio}` : ''})`),
       porLetra[i].length > 1 ? fichasDeColumnas(LETRAS[i], porLetra[i], etiquetas) : null))));
   $('#indicador-columnas-ayuda').hidden = !porLetra.some((c) => c.length > 1);
   plantillaDeColumna(porLetra[0], etiquetas);
@@ -1218,14 +1240,16 @@ $('#form-indicador').addEventListener('submit', (e) => {
   agregarSeries([{
     id: nuevoId(),
     tipo: 'indicador',
+    // Un indicador no sale de una tabla: no tiene pregunta, su nombre lo escribe quien lo crea.
+    pregunta: null,
     nombre: $('#indicador-nombre').value.trim(),
     nivel: r.nivel,
     anio: comun(r.series.map((s) => s.anio ?? null)),
     periodo: comun(r.series.map((s) => s.periodo ?? null)),
-    fuente: `Indicador calculado con ${r.series.map((s, i) => `${LETRAS[i]} = ${s.nombre}`).join('; ')}`.slice(0, 1000),
+    fuente: `Indicador calculado con ${r.series.map((s, i) => `${LETRAS[i]} = ${nombreCompleto(s)}`).join('; ')}`.slice(0, 1000),
     // Las letras solo valen dentro de este indicador: se guarda a qué variable corresponde cada
     // una para poder mostrarlo después (en otro indicador, la "A" puede ser otra variable).
-    letras: r.series.map((s, i) => ({ letra: LETRAS[i], nombre: s.nombre, nivel: s.nivel, anio: s.anio ?? null })),
+    letras: r.series.map((s, i) => ({ letra: LETRAS[i], nombre: nombreCompleto(s), nivel: s.nivel, anio: s.anio ?? null })),
     formula: r.formula,
     desagregacion: r.porEntidad ? comun(r.series.map((s) => s.desagregacion ?? null)) : null,
     desglose: r.desglose,
@@ -1261,7 +1285,7 @@ $('#form-manual').addEventListener('submit', (e) => {
   }
   const anio = Number($('#manual-anio').value) || null;
   agregarSeries([{
-    id: nuevoId(), tipo: 'manual', nombre: $('#manual-nombre').value.trim(), nivel, anio, periodo: null,
+    id: nuevoId(), tipo: 'manual', pregunta: null, nombre: $('#manual-nombre').value.trim(), nivel, anio, periodo: null,
     fuente: $('#manual-fuente').value.trim() || 'Captura manual', desagregacion: null, filas,
   }]);
   $('#dlg-manual').close();
@@ -1285,7 +1309,9 @@ $('#btn-tabla').addEventListener('click', () => {
   filasTabla = filasAnchas(series);
   const [enc, ...cuerpo] = filasTabla;
   const tabla = el('table', { class: 'tabla-datos' },
-    el('thead', {}, el('tr', {}, enc.map((h, i) => el('th', { class: i > 2 ? 'num' : '' }, h)))),
+    // El nombre completo va dentro de un span (la hoja de estilos lo acota para que un
+    // encabezado de veinte líneas no se coma la ventana) y también como título emergente.
+    el('thead', {}, el('tr', {}, enc.map((h, i) => el('th', { class: i > 2 ? 'num' : '', title: h }, el('span', {}, h))))),
     el('tbody', {}, cuerpo.slice(0, 1000).map((f) => el('tr', { class: 'fila-valor' },
       f.map((v, i) => el('td', { class: i > 2 ? 'num' : '' }, typeof v === 'number' ? new Intl.NumberFormat('es-MX', { maximumFractionDigits: 2 }).format(v) : v))))));
   $('#tabla-ancha').replaceChildren(tabla);
@@ -1412,7 +1438,7 @@ function sugerirDesdeSeleccion() {
   const [serie, ...resto] = seleccionadas();
   if (!serie || resto.length) return nuevaEvaluacion();
   // Un indicador del espacio de trabajo llega con su fórmula: la actividad la pide junto a la calificación.
-  return { ...nuevaEvaluacion(), nombre: serie.nombre, anio: serie.anio ?? null, fuente: serie.fuente ?? '', formula: serie.formula ?? '' };
+  return { ...nuevaEvaluacion(), nombre: nombreCompleto(serie), anio: serie.anio ?? null, fuente: serie.fuente ?? '', formula: serie.formula ?? '' };
 }
 
 /** Carga una evaluación en el cuestionario; `edita` distingue corregir una de la matriz. */
@@ -1532,7 +1558,7 @@ async function redibujarMapa() {
   // Lo que se ve es lo que se descarga: el encabezado se quita del propio dibujo, no al exportar.
   mapaActual.conTitulo = $('#mapa-con-titulo').value !== 'no';
   mapaActual.svg = await dibujarMapa($('#mapa'), {
-    titulo: serie.nombre, subtitulo, fuente: serie.fuente ?? '', valores, conTitulo: mapaActual.conTitulo,
+    titulo: nombreCompleto(serie), subtitulo, fuente: serie.fuente ?? '', valores, conTitulo: mapaActual.conTitulo,
   });
 }
 $('#mapa-componente').addEventListener('change', redibujarMapa);
@@ -1615,7 +1641,9 @@ async function pintarGuardadas() {
           });
         }
         return el('tr', { class: 'fila-valor' },
-          el('td', {}, s.nombre, s.desagregacion ? el('span', { class: 'serie-meta' }, `Desagregada por ${s.desagregacion.toLowerCase()}`) : null),
+          el('td', {}, s.nombre,
+            s.pregunta ? el('span', { class: 'serie-meta', title: s.pregunta }, recortar(s.pregunta, 120)) : null,
+            s.desagregacion ? el('span', { class: 'serie-meta' }, `Desagregada por ${s.desagregacion.toLowerCase()}`) : null),
           el('td', {}, s.tipo), el('td', {}, s.nivel), el('td', {}, s.anio ?? '—'), el('td', { class: 'num' }, s.n_filas),
           el('td', {}, fecha.format(new Date(s.actualizado_en))),
           el('td', {}, el('div', { class: 'serie-acciones' }, agregar, eliminar)));

@@ -56,9 +56,11 @@ test('todas las tablas de todos los paquetes se leen y calculan', opciones, () =
       const niveles = new Set(p.estructura.tablas.map((t) => t.nivel));
       assert.deepEqual([...niveles], [fuente.nivel], `${z}: nivel distinto del de ${fuente.siglas}`);
     }
-    // Los nombres de variable deben ser únicos dentro del paquete (la deduplicación depende de ello)
-    const nombres = p.estructura.tablas.flatMap((t) => t.variables.map((v) => v.nombre));
-    assert.equal(new Set(nombres).size, nombres.length, `${z}: nombres de variable repetidos`);
+    // Pregunta y nombre, juntos, identifican a una variable dentro del paquete: es la llave con
+    // la que se deduplica el espacio de trabajo y con la que la base de datos reemplaza una serie.
+    // El nombre solo ya no es único (dos tablas tienen cada una su «Total»), y no tiene por qué serlo.
+    const nombres = p.estructura.tablas.flatMap((t) => t.variables.map((v) => `${v.pregunta}\u0000${v.nombre}`));
+    assert.equal(new Set(nombres).size, nombres.length, `${z}: variables repetidas (misma pregunta y nombre)`);
     for (const t of p.estructura.tablas) {
       // Las tablas solo categóricas (p. ej. existencia Sí/No) se analizan con "Número de registros" desagregado.
       assert.ok(t.variables.length > 1 || t.dimensiones.length > 0, `${z} ${t.clave} sin variables ni dimensiones`);
@@ -158,8 +160,8 @@ test('los paquetes de microdatos se leen enteros y sus tablas se calculan', opci
     const e = p.estructura;
     assert.equal(e.tipo, 'microdatos', ruta);
     assert.deepEqual(e.advertencias, [], ruta);
-    const nombres = e.tablas.flatMap((t) => t.variables.map((v) => v.nombre));
-    assert.equal(new Set(nombres).size, nombres.length, `${ruta}: nombres de variable repetidos`);
+    const nombres = e.tablas.flatMap((t) => t.variables.map((v) => `${v.pregunta}\u0000${v.nombre}`));
+    assert.equal(new Set(nombres).size, nombres.length, `${ruta}: variables repetidas (misma pregunta y nombre)`);
     for (const t of e.tablas) {
       assert.ok(t.factor, `${t.clave} sin factor de expansión`);
       // Cada pregunta trae al menos una medida y su número de registros; si tiene desglose,

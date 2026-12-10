@@ -38,6 +38,11 @@ trabajo. Los dos formatos que sabe leer son:
   columnas** (Sí, No, Mucha confianza…), estimadas con el factor de expansión que publica el
   INEGI, igual que Hombres y Mujeres lo son de una variable de censo.
 
+En los dos formatos la **pregunta** (el asunto de la tabla del censo o el texto de la pregunta de
+la encuesta) va **aparte del nombre de la variable**, en su propia columna de la tabla de trabajo
+y de las descargas: todas las variables de una tabla la comparten, así que repetirla dentro del
+nombre lo volvía ilegible. En la ventana de selección la pregunta encabeza su grupo de variables.
+
 ## Los espacios del portal
 
 El portal tiene **tres espacios**, cada uno con su sección en el encabezado (la sección activa se
@@ -190,7 +195,14 @@ Detalles que conviene saber:
 2. Descarga el ZIP **en CSV** del programa y año que indique la ficha (el enlace lleva a la página
    del programa en el sitio del INEGI) y arrástralo al recuadro. En los censos puedes cargar varios
    módulos o años; la encuesta viene en un solo ZIP completo.
-3. Selecciona variables. Cada tabla puede **desagregarse** por una columna de catálogo (sexo, tipo
+3. Selecciona variables. En las tablas de entes del censo estatal, cada **pregunta de respuesta
+   cerrada** es una variable que se marca (p. ej. en `m1s12p1`: cuadro general de clasificación
+   archivística, catálogo de disposición documental, sistema automatizado de gestión documental):
+   la serie trae una columna por respuesta (Sí, En proceso, No, No identificado…) con **cuántas
+   instituciones** la contestaron, y la columna **Total** son todas las instituciones de la
+   entidad, el denominador de `A.si / A.total * 100`. No hace falta desagregar nada para verlas.
+
+   Además, cada tabla puede **desagregarse** por una columna de catálogo (sexo, tipo
    de trámite, pueblo indígena, institución…), **en filas** o **en columnas**:
    - **En filas** (como hasta ahora): una fila por unidad y categoría (Aguascalientes · Hombre,
      Aguascalientes · Mujer…). Cada fila se calcula por separado, así que un indicador no puede
@@ -205,7 +217,9 @@ Detalles que conviene saber:
      La columna **Total** sigue siendo la de todos los registros de la unidad, no una suma de
      categorías: los códigos del INEGI y las sumas parciales se resuelven igual que sin desagregar.
 
-   "Número de registros" sirve para preguntas Sí/No.
+   Las preguntas de respuesta cerrada solo siguen ofreciéndose como desagregación cuando la tabla
+   trae además cantidades que desglosar por ellas; la desagregación **por institución** solo puede
+   ir en filas (en columnas serían cientos). "Número de registros" cuenta las instituciones.
 4. En el espacio de trabajo cada tarjeta muestra el **total agregado** (suma de todas sus
    observaciones) y sus columnas (hombres y mujeres, o las categorías de la tabla); «Ver valores»
    despliega el detalle.

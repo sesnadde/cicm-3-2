@@ -59,7 +59,7 @@ test('indicador sobre el total agregado (no por observación)', () => {
 test('exportaciones incluyen la fila de total sin duplicarla', () => {
   const v = { nombre: 'V', tipo: 'variable', nivel: 'Federal', filas: serie([['1', c(2)], ['2', c(3)]]).filas };
   const largas = filasLargas([v]);
-  assert.deepEqual(largas.slice(1).map((f) => [f[8], f[9], f[11]]), [['TOTAL', 'Total federal', 5], ['1', 'U1', 2], ['2', 'U2', 3]]);
+  assert.deepEqual(largas.slice(1).map((f) => [f[9], f[10], f[12]]), [['TOTAL', 'Total federal', 5], ['1', 'U1', 2], ['2', 'U2', 3]]);
   const soloTotal = { nombre: 'I', tipo: 'indicador', nivel: 'Federal', resumen: { total: c(9), hombres: null, mujeres: null },
     filas: [{ clave: 'TOTAL', unidad: 'Total federal', categoria: '', total: c(9), hombres: null, mujeres: null }] };
   assert.equal(filasLargas([soloTotal]).length, 2);
@@ -139,7 +139,8 @@ test('exporta CSV (BOM, comillas, neutraliza fórmulas) y formatos largo/ancho',
   assert.deepEqual(largas[0].slice(-4), ['Categoría', 'Total', 'Hombres', 'Observaciones']);
   const csv = aCsv(largas);
   assert.ok(csv.startsWith('﻿Variable,'));
-  assert.match(csv, /"'=HIPERVINCULO\(""x""\)",variable,Estatal,2025/);
+  // Tras el nombre va la pregunta (vacía: la serie de prueba no sale de una tabla) y luego el tipo.
+  assert.match(csv, /"'=HIPERVINCULO\(""x""\)",,variable,Estatal,2025/);
   assert.match(csv, /"Ags, México",,-3,NA,/);
   const ancha = filasAnchas([s]);
   assert.deepEqual(ancha[0], ['Clave', 'Estado/Institución', 'Categoría', '=HIPERVINCULO("x") (Total)', '=HIPERVINCULO("x") (Hombres)']);

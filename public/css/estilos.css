@@ -21,6 +21,10 @@
   --borde-hover: #bfc2c6;
   --tenue: #5c5f64;
   --tenue-2: #7d8086;
+  /* La columna de contenido. El encabezado usa la misma medida para que la marca quede a
+     plomo con el título de la página y la banda no parezca flotar sobre un contenido angosto. */
+  --ancho: 1360px;
+  --margen: clamp(16px, 4vw, 48px);
   --radio: 12px;
   --radio-lg: 20px;
   --sombra-sm: 0 1px 2px rgb(25 27 31 / 0.06);
@@ -59,10 +63,15 @@ code { background: #f1f2f4; padding: 1px 6px; border-radius: 6px; font-family: v
 
 /* Encabezado */
 .encabezado {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  min-height: 64px; padding: 10px clamp(16px, 2.5vw, 40px);
+  padding: 10px 0;
   background: linear-gradient(100deg, var(--carmesi) 0%, #9e1243 55%, var(--vino) 100%);
   color: #fff;
+}
+/* La banda llega a los bordes; lo que lleva dentro, no: queda en la misma columna que el
+   contenido, para que en una pantalla ancha la marca y el título empiecen en la misma vertical. */
+.encabezado-interior {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 44px; max-width: var(--ancho); margin: 0 auto; padding: 0 var(--margen);
 }
 .marca { display: flex; align-items: center; gap: 14px; color: #fff; text-decoration: none; }
 .marca:hover { color: #fff; }
@@ -111,10 +120,17 @@ code { background: #f1f2f4; padding: 1px 6px; border-radius: 6px; font-family: v
 .menu:has(button:not([hidden])) .menu-info { margin-bottom: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--linea); }
 
 /* Contenido */
-.principal { max-width: 1240px; margin: 0 auto; padding: 40px clamp(16px, 4vw, 48px) 72px; }
+.principal { max-width: var(--ancho); margin: 0 auto; padding: 40px var(--margen) 72px; }
 
 /* Inicio: presentación, instrucciones y zona de carga */
-.inicio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(32px, 5vw, 72px); padding-top: 16px; }
+/* En una pantalla alta la portada cabía dos veces y el resto quedaba en blanco al pie: ocupa
+   lo que queda bajo el encabezado y centra el bloque, así el vacío se reparte arriba y abajo.
+   Las dos columnas siguen midiendo lo mismo entre sí; lo que se centra es la fila entera. */
+.inicio {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: clamp(32px, 5vw, 72px); padding-top: 16px;
+  min-height: calc(100vh - 176px); align-content: center;
+}
 .inicio-carga { display: flex; flex-direction: column; }
 .titulo-inicio {
   font-family: var(--fuente-titulos); font-weight: 650; font-size: clamp(1.9rem, 3.4vw, 2.7rem);
@@ -326,6 +342,16 @@ button { font: inherit; }
 /* Tabla ancha: los nombres de variable son largos; se ajustan en varias líneas para que los valores queden a la vista */
 #tabla-ancha thead th { vertical-align: bottom; }
 #tabla-ancha thead th.num { white-space: normal; min-width: 180px; }
+/*
+ * El encabezado va pegado arriba mientras se recorre la tabla, así que no puede crecer sin
+ * límite: con nombres de variable de veinte líneas no quedaría sitio para los valores. Se acota
+ * a nueve líneas y el resto se alcanza desplazando la propia celda (o leyendo el título emergente,
+ * que siempre trae el nombre completo).
+ */
+#tabla-ancha thead th > span {
+  display: block; max-height: 11.5em; max-height: 9lh; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--borde) transparent;
+}
 .tabla-datos tbody tr + tr td, .tabla-datos tbody + tbody tr:first-child td { border-top: 1px solid var(--linea); }
 .tabla-datos .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tabla-datos .col-check { width: 48px; padding-left: 16px; }
@@ -348,6 +374,14 @@ button { font: inherit; }
 .serie-cabecera.seleccionada td { background: var(--tinte); }
 .serie-cabecera.seleccionada td:first-child { box-shadow: inset 3px 0 0 var(--carmesi); }
 .serie-cabecera td:nth-child(2) { min-width: 240px; }
+/* La pregunta (el asunto de la tabla del INEGI) se repite en todas las variables que salen de
+   ella: va en su propia columna, acotada y en tono tenue, para que el nombre de la variable siga
+   siendo lo primero que se lee. El texto completo está en el título emergente y en las descargas. */
+.tabla-datos .col-pregunta { width: 24ch; color: var(--tenue); font-size: 0.82rem; }
+#tabla-trabajo thead .col-pregunta { white-space: normal; }
+/* Tres líneas como mucho: la fila no puede crecer más que el nombre de la variable que explica. */
+.pregunta-texto { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.sin-dato { color: var(--tenue); }
 .serie-nombre { font-weight: 600; }
 .serie-meta { display: block; margin-top: 2px; color: var(--tenue); font-size: 0.8rem; font-weight: 400; }
 .serie-acciones { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
@@ -387,6 +421,16 @@ abbr { text-decoration: none; font-weight: 600; color: var(--tinta); }
 }
 .cerrar-x:hover { background: var(--superficie-2); color: var(--tinta); }
 .dialogo-ancho { width: min(1100px, calc(100vw - 24px)); }
+/*
+ * Diálogo con tabla: lo que se desplaza es la tabla, no el diálogo. Con cientos de filas el pie
+ * quedaba debajo de toda la tabla y había que recorrerla entera para llegar a «Descargar CSV» o
+ * «Descargar Excel». En columna flexible el título y el pie se quedan fijos y la tabla ocupa lo
+ * que sobra. El `[open]` es necesario: sin él, `display: flex` ganaría a la regla del navegador
+ * que mantiene oculto un diálogo cerrado.
+ */
+.dialogo-tabla[open] { display: flex; flex-direction: column; overflow: hidden; }
+.dialogo-tabla[open] > * { flex: 0 0 auto; }
+.dialogo-tabla[open] .tabla-modal { flex: 1 1 auto; min-height: 120px; }
 .dialogo-angosto { width: min(440px, calc(100vw - 24px)); }
 .dialogo h2 { font-family: var(--fuente-titulos); font-weight: 650; font-size: 1.3rem; letter-spacing: -0.015em; margin: 0 0 12px; padding-right: 32px; }
 .sub { color: var(--tenue); font-size: 0.88rem; margin: 4px 0 14px; }
@@ -595,7 +639,7 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
    elige la fuente, así que ponerla primero sería ofrecer lo que todavía no se puede usar.
    `display: contents` sube los hijos del texto al flex, así que el orden se fija ahí. */
 @media (max-width: 960px) {
-  .inicio { display: flex; flex-direction: column; padding-top: 0; gap: 0; }
+  .inicio { display: flex; flex-direction: column; padding-top: 0; gap: 0; min-height: 0; }
   .inicio-texto { display: contents; }
   .inicio-texto > * { order: 1; }
   .titulo-inicio, .entrada { order: 0; }
@@ -614,7 +658,7 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
 /* El encabezado se parte en dos líneas antes de que las secciones aprieten a la marca:
    marca y perfil arriba, secciones abajo a lo ancho (se desplazan si no caben). */
 @media (max-width: 900px) {
-  .encabezado { flex-wrap: wrap; row-gap: 6px; }
+  .encabezado-interior { flex-wrap: wrap; row-gap: 6px; }
   .nav { flex: 1 1 100%; order: 2; justify-content: space-between; }
   .nav-secciones { flex: 1 1 auto; margin: 0; padding: 0; border-right: 0; overflow-x: auto; scrollbar-width: none; }
   .nav-seccion { padding: 7px 10px; font-size: 0.85rem; }

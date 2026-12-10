@@ -78,7 +78,9 @@ test('estructura de microdatos: secciones, metadatos, factores y columnas de con
   assert.match(p1.contenido, /Confianza y calificación del gobierno/); // descripción del índice
   assert.deepEqual(p1.dimensiones.map((d) => d.columna), ['CVE_AREAM', 'P1_2', 'P1_3', 'EST']);
   // La pregunta es UNA variable y sus respuestas son sus columnas, no variables sueltas.
-  assert.deepEqual(p1.variables.map((v) => v.nombre), ['¿Confía en el gobierno?', '¿Confía en el gobierno? – Número de registros (muestra)']);
+  // El texto de la pregunta va aparte del nombre: dentro de él se repetiría en cada variable.
+  assert.deepEqual(p1.variables.map((v) => v.nombre), ['Respuestas', 'Número de registros (muestra)']);
+  assert.deepEqual(new Set(p1.variables.map((v) => v.pregunta)), new Set(['¿Confía en el gobierno?']));
   assert.equal(p1.variables[0].etiqueta, 'Respuestas: Sí · No · No sabe');
   assert.deepEqual(p1.variables[0].desglose.map((d) => [d.clave, d.etiqueta, d.codigo]), [['si', 'Sí', '1'], ['no', 'No', '2'], ['no_sabe', 'No sabe', '9']]);
   // Suma y promedio no miden lo mismo ni comparten unidad: siguen siendo variables distintas.
@@ -131,7 +133,7 @@ test('las columnas de la pregunta funcionan como componentes en todo el portal',
   assert.deepEqual(valores(calcularIndicador('A * 2', { A: serie })[0]), { total: 700, si: 200, no: 400, no_sabe: 100 });
   assert.throws(() => calcularIndicador('A.mujeres', { A: serie }), /escribe total, si, no o no_sabe/);
   // La exportación usa los nombres de las respuestas como encabezados de columna.
-  assert.deepEqual(filasLargas([serie])[0].slice(11, 15), ['Total', 'Sí', 'No', 'No sabe']);
+  assert.deepEqual(filasLargas([serie])[0].slice(12, 16), ['Total', 'Sí', 'No', 'No sabe']);
 });
 
 test('promedia excluyendo los códigos de no respuesta y no suma promedios por entidad', () => {

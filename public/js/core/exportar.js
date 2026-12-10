@@ -1,6 +1,6 @@
 // Exportación a CSV y XLSX. El XLSX se arma a mano (OOXML mínimo) para no depender de
 // librerías pesadas; zipSync (fflate) se inyecta para funcionar en navegador y Node.
-import { columnasConDatos, componentesPresentes, etiquetaTotal, etiquetasComponentes, resumenDe } from './agregacion.js';
+import { columnasConDatos, componentesPresentes, etiquetaTotal, etiquetasComponentes, nombreCompleto, resumenDe } from './agregacion.js';
 
 /** Valor exportable de una celda: número, código del INEGI o vacío. */
 export const valorExportable = (celda) => (celda == null ? '' : celda.v ?? celda.c ?? '');
@@ -15,12 +15,14 @@ export function filasLargas(series) {
   // Las columnas de componentes se omiten si ninguna serie exportada trae ese desglose.
   const comps = componentesPresentes(series);
   const etiquetas = etiquetasComponentes(series);
-  const filas = [['Variable', 'Tipo', 'Nivel', 'Año', 'Periodo de referencia', 'Fuente', 'Fórmula', 'Desagregación', 'Clave', 'Estado/Institución', 'Categoría', ...comps.map((c) => etiquetas[c] ?? c), 'Observaciones']];
+  // La pregunta va en su propia columna: repetirla dentro del nombre alargaba cada fila sin
+  // añadir nada, y así se puede filtrar o agrupar por ella en la hoja de cálculo.
+  const filas = [['Variable', 'Pregunta', 'Tipo', 'Nivel', 'Año', 'Periodo de referencia', 'Fuente', 'Fórmula', 'Desagregación', 'Clave', 'Estado/Institución', 'Categoría', ...comps.map((c) => etiquetas[c] ?? c), 'Observaciones']];
   for (const s of series) {
     for (const f of conTotal(s)) {
       const parcial = comps.some((c) => f[c]?.p);
       filas.push([
-        s.nombre, s.tipo, s.nivel, s.anio ?? '', s.periodo ?? '', s.fuente ?? '', s.formula ?? '', s.desagregacion ?? '',
+        s.nombre, s.pregunta ?? '', s.tipo, s.nivel, s.anio ?? '', s.periodo ?? '', s.fuente ?? '', s.formula ?? '', s.desagregacion ?? '',
         f.clave, f.unidad, f.categoria ?? '',
         ...comps.map((c) => valorExportable(f[c])),
         parcial ? 'Suma parcial: hay registros NSS/ND/NP' : '',
@@ -34,7 +36,9 @@ export function filasLargas(series) {
 export function filasAnchas(series) {
   const etiquetas = etiquetasComponentes(series);
   const columnas = series.flatMap((s) =>
-    columnasConDatos(s).map((c) => ({ s, c, titulo: `${s.nombre} (${etiquetas[c] ?? c})` })),
+    // Aquí cada serie es una columna suelta, sin fila donde poner su pregunta: el encabezado
+    // la lleva, porque "Total (Hombres)" no diría de qué tabla salió.
+    columnasConDatos(s).map((c) => ({ s, c, titulo: `${nombreCompleto(s)} (${etiquetas[c] ?? c})` })),
   );
   const niveles = new Set(series.map((s) => s.nivel));
   const unidadTotal = etiquetaTotal(niveles.size === 1 ? series[0].nivel : null);

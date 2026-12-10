@@ -77,6 +77,9 @@ export function validarSeries(cuerpo) {
     const componentes = componentesDe({ desglose: columnas });
     const limpia = {
       tipo: opcion(s.tipo, 'tipo', TIPOS),
+      // El asunto de la tabla del INEGI, aparte del nombre de la variable: dos tablas tienen
+      // cada una su «Total», y es la pregunta la que dice de cuál se trata.
+      pregunta: texto(s.pregunta, 'pregunta', 500, { opcional: true }),
       nombre: texto(s.nombre, 'nombre', 500),
       nivel: opcion(s.nivel, 'nivel', NIVELES),
       anio,
@@ -97,8 +100,8 @@ export function validarSeries(cuerpo) {
         };
       }),
     };
-    const llave = JSON.stringify([limpia.nombre, limpia.nivel, limpia.anio, limpia.desagregacion]);
-    if (vistas.has(llave)) falla(`Hay dos series con el mismo nombre, nivel, año y desagregación («${limpia.nombre}»).`);
+    const llave = JSON.stringify([limpia.pregunta, limpia.nombre, limpia.nivel, limpia.anio, limpia.desagregacion]);
+    if (vistas.has(llave)) falla(`Hay dos series con la misma pregunta, nombre, nivel, año y desagregación («${limpia.nombre}»).`);
     vistas.add(llave);
     return limpia;
   });

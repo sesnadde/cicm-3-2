@@ -7,6 +7,10 @@
 create table if not exists public.series (
   id              uuid primary key default gen_random_uuid(),
   tipo            text not null check (tipo in ('variable', 'indicador', 'manual')),
+  -- Asunto de la tabla del INEGI (o pregunta de la encuesta). Va aparte del nombre: todas las
+  -- variables de una tabla la comparten, y dentro del nombre lo hacía ilegible. Nula en los
+  -- indicadores y en la captura manual, que no salen de una tabla.
+  pregunta        text check (char_length(pregunta) between 1 and 500),
   nombre          text not null check (char_length(nombre) between 1 and 500),
   nivel           text not null check (nivel in ('Estatal', 'Federal', 'Mixto')),
   anio            smallint check (anio between 1900 and 2100),
@@ -26,12 +30,17 @@ create table if not exists public.series (
   guardado_por    uuid references auth.users (id) on delete set null,
   actualizado_en  timestamptz not null default now(),
   -- Guardar de nuevo la misma serie la reemplaza
-  constraint series_unica unique nulls not distinct (nombre, nivel, anio, desagregacion)
+  constraint series_unica unique nulls not distinct (pregunta, nombre, nivel, anio, desagregacion)
 );
 
 -- Para bases creadas con una versión anterior de este esquema
 alter table public.series add column if not exists resumen jsonb;
 alter table public.series add column if not exists desglose jsonb;
+alter table public.series add column if not exists pregunta text;
+-- La pregunta entra en la llave única: sin ella, la variable «Total» de dos tablas distintas
+-- sería la misma serie. Las series guardadas antes conservan su nombre largo y su pregunta nula.
+alter table public.series drop constraint if exists series_unica;
+alter table public.series add constraint series_unica unique nulls not distinct (pregunta, nombre, nivel, anio, desagregacion);
 
 create index if not exists series_actualizado_idx on public.series (actualizado_en desc);
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Procesador de datos del INEGI</title>
+  <title>Catálogo de Información Sobre la Corrupción en México</title>
   <meta name="description" content="Procesa paquetes de datos abiertos del INEGI en tu navegador, crea indicadores y descarga resultados.">
   <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/estilos.css">
@@ -12,9 +12,10 @@
 <body>
   <a class="saltar" href="#principal">Saltar al contenido</a>
   <header class="encabezado">
+   <div class="encabezado-interior">
     <a class="marca" href="./" aria-label="Inicio">
       <img src="img/logo-sesna.svg" alt="SESNA" class="logo">
-      <span class="marca-texto">Procesador de datos del INEGI</span>
+      <span class="marca-texto">Catálogo de Información Sobre la Corrupción en México</span>
     </a>
     <nav class="nav">
       <!-- Cada función tiene su espacio: la portada, las variables y la matriz de viabilidad.
@@ -38,6 +39,7 @@
         </div>
       </div>
     </nav>
+   </div>
   </header>
 
   <main id="principal" class="principal">
@@ -149,6 +151,7 @@
             <tr id="encabezado-trabajo">
               <th class="col-check"><input type="checkbox" id="check-todas" aria-label="Seleccionar todas las variables"></th>
               <th>Variable</th>
+              <th class="col-pregunta">Pregunta</th>
               <th>Nivel</th>
               <th>Año</th>
               <th>Estado/Institución</th>
@@ -397,7 +400,7 @@
     </form>
   </dialog>
 
-  <dialog id="dlg-tabla" class="dialogo dialogo-ancho" aria-labelledby="dlg-tabla-titulo">
+  <dialog id="dlg-tabla" class="dialogo dialogo-ancho dialogo-tabla" aria-labelledby="dlg-tabla-titulo">
     <h2 id="dlg-tabla-titulo">Tabla</h2>
     <p class="sub">Una fila por estado/institución y una columna por variable seleccionada.</p>
     <div class="tabla-contenedor tabla-modal" id="tabla-ancha"></div>
@@ -463,7 +466,7 @@
     </div>
   </dialog>
 
-  <dialog id="dlg-guardadas" class="dialogo dialogo-ancho" aria-labelledby="dlg-guardadas-titulo">
+  <dialog id="dlg-guardadas" class="dialogo dialogo-ancho dialogo-tabla" aria-labelledby="dlg-guardadas-titulo">
     <h2 id="dlg-guardadas-titulo">Series guardadas</h2>
     <p class="sub">Series publicadas por la administración del portal. Agrégalas a tu espacio de trabajo para combinarlas con tus datos.</p>
     <div class="tabla-contenedor tabla-modal" id="lista-guardadas"></div>

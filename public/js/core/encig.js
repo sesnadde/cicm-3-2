@@ -195,27 +195,29 @@ function construirVariables(clave, titulo, columna, catalogo) {
     const etiqueta = etiquetar(codigo, porDefecto);
     return { clave: claveComponente(etiqueta, usadasClave), etiqueta, medida: 'categoria', codigo };
   };
+  // En los microdatos la tabla ES la pregunta y la variable es lo que se mide de ella (su
+  // distribución de respuestas, la suma, el promedio…): el nombre no la repite, la lleva aparte.
   const añadir = (sufijo, etiqueta, nombre, extra) =>
-    variables.push({ id: `${clave}:${sufijo}`, tabla: clave, etiqueta, nombre, columna: columna.columna, ...extra });
+    variables.push({ id: `${clave}:${sufijo}`, tabla: clave, etiqueta, pregunta: titulo, nombre, columna: columna.columna, ...extra });
 
   if (columna.clase === 'categoria') {
     const desglose = columna.codigos.map((codigo) => categoria(codigo, `Código ${codigo}`));
-    añadir('#desglose', `Respuestas: ${resumirDesglose(desglose)}`, titulo, { medida: 'desglose', desglose });
+    añadir('#desglose', `Respuestas: ${resumirDesglose(desglose)}`, 'Respuestas', { medida: 'desglose', desglose });
   } else {
     const rango = { min: columna.min, max: columna.max };
-    añadir('#suma', 'Suma', `${titulo} – Suma`, { medida: 'suma', ...rango });
-    añadir('#promedio', 'Promedio', `${titulo} – Promedio`, { medida: 'promedio', ...rango });
+    añadir('#suma', 'Suma', 'Suma', { medida: 'suma', ...rango });
+    añadir('#promedio', 'Promedio', 'Promedio', { medida: 'promedio', ...rango });
     // Casos con valor válido y no respuesta cuentan personas: son columnas de una misma variable.
     // Sin códigos de no respuesta no hay nada que desglosar: basta una columna de casos válidos.
     const valido = { clave: claveComponente('Con valor válido', usadasClave), etiqueta: 'Con valor válido', medida: 'respuestas', ...rango };
     if (columna.centinelas.length) {
       const desglose = [valido, ...columna.centinelas.map((codigo) => categoria(codigo, `No sabe / no responde (${codigo})`))];
-      añadir('#desglose', `Respuestas: ${resumirDesglose(desglose)}`, `${titulo} – Respuestas`, { medida: 'desglose', desglose });
+      añadir('#desglose', `Respuestas: ${resumirDesglose(desglose)}`, 'Respuestas', { medida: 'desglose', desglose });
     } else {
-      añadir('#respuestas', 'Casos con respuesta válida', `${titulo} – Casos con respuesta válida`, { medida: 'respuestas', ...rango });
+      añadir('#respuestas', 'Casos con respuesta válida', 'Casos con respuesta válida', { medida: 'respuestas', ...rango });
     }
   }
-  añadir('#registros', 'Número de registros (muestra)', `${titulo} – Número de registros (muestra)`, { medida: 'registros' });
+  añadir('#registros', 'Número de registros (muestra)', 'Número de registros (muestra)', { medida: 'registros' });
   return variables;
 }
 

@@ -1,11 +1,19 @@
 // Agregación de una tabla INEGI por unidad: entidad federativa (CNGE), institución (CNGF)
 // o total federal, con desagregación opcional por una columna de catálogo.
 import { normalizarClave } from './inegi.js';
-import { columnasEnCruce, COMPONENTES, componentesDe, ETIQUETAS_BASE } from './columnas.js';
+import { claveComponente, columnasEnCruce, COMPONENTES, componentesDe, ETIQUETAS_BASE, MAX_COLUMNAS } from './columnas.js';
 
 // El vocabulario de columnas vive en columnas.js (lo comparte el servidor); se reexporta aquí
 // para que los módulos que agregan y exportan tengan un solo sitio de donde importar.
 export { columnasEnCruce, COMPONENTES, componentesDe, ETIQUETAS_BASE } from './columnas.js';
+
+/**
+ * Nombre que identifica a una serie fuera de su tabla: la pregunta y, después, la variable.
+ * En la matriz y en la casilla de selección cada uno va en su sitio (la pregunta encabeza el
+ * grupo), pero donde una serie aparece sola —el encabezado de una columna de la tabla ancha, la
+ * definición de una letra de la fórmula, el título del mapa— el nombre corto no bastaría.
+ */
+export const nombreCompleto = (s) => [s?.pregunta, s?.nombre].filter(Boolean).join(' – ');
 
 /** Nombre visible de cada columna de estas series (las del desglose mandan sobre las clásicas). */
 export function etiquetasComponentes(series) {
@@ -120,6 +128,53 @@ export const etiquetaTotal = (nivel) => ({ Estatal: 'Estados Unidos Mexicanos', 
 const colador = new Intl.Collator('es', { numeric: true });
 
 /**
+ * Serie de una variable de respuesta cerrada: una columna por respuesta y, en cada celda, cuántos
+ * registros (instituciones) la contestaron. «total» son todos los registros de la unidad, que es
+ * el denominador natural de un indicador (A.si / A.total * 100).
+ *
+ * Solo salen las respuestas que el catálogo prevé Y alguien contestó: un catálogo trae opciones
+ * que ninguna institución eligió ("No aplica", "Información no disponible"), y una tabla con
+ * ocho columnas en cero no se lee. Lo que aparece en los datos sin estar en el catálogo (o sin
+ * respuesta) se conserva al final: ningún registro se pierde de vista.
+ */
+function serieCategorica(variable, grupos, catalogo) {
+  const observadas = new Map(); // código normalizado → cuántos registros en toda la tabla
+  for (const g of grupos) {
+    for (const [codigo, n] of g.conteos.get(variable.columna)) observadas.set(codigo, (observadas.get(codigo) ?? 0) + n);
+  }
+  const declaradas = (variable.desglose ?? []).map((d) => ({ ...d, codigo: normalizarClave(d.codigo) }));
+  const usadas = new Set(declaradas.map((d) => d.clave));
+  const sueltas = [...observadas.keys()]
+    .filter((codigo) => !declaradas.some((d) => d.codigo === codigo))
+    .sort(colador.compare)
+    .map((codigo) => {
+      const etiqueta = catalogo?.[codigo] || (codigo === '' ? 'Sin respuesta' : `Código ${codigo}`);
+      return { clave: claveComponente(etiqueta, usadas), etiqueta, codigo };
+    });
+  // Sin ningún registro (tabla vacía) la serie conserva las respuestas del catálogo: una serie
+  // sin columnas no se podría guardar ni graficar.
+  const vistas = [...declaradas.filter((d) => observadas.has(d.codigo)), ...sueltas];
+  const columnas = vistas.length ? vistas : declaradas;
+  if (columnas.length > MAX_COLUMNAS) {
+    throw new Error(`«${nombreCompleto(variable)}» tiene ${columnas.length} respuestas distintas (el máximo es ${MAX_COLUMNAS}).`);
+  }
+  return {
+    variableId: variable.id,
+    desglose: columnas.map(({ clave, etiqueta }) => ({ clave, etiqueta })),
+    filas: grupos.map((g) => {
+      const cuenta = g.conteos.get(variable.columna);
+      return {
+        clave: g.clave,
+        unidad: g.unidad,
+        categoria: g.categoria,
+        total: { v: g.registros, c: null, p: false },
+        ...Object.fromEntries(columnas.map((c) => [c.clave, { v: cuenta.get(c.codigo) ?? 0, c: null, p: false }])),
+      };
+    }),
+  };
+}
+
+/**
  * @param tabla      descripción de la tabla (leerEstructura)
  * @param filas      CSV de datos ya parseado (con encabezado)
  * @param variables  variables de la tabla a calcular
@@ -148,8 +203,14 @@ export function agregarTabla(tabla, filas, variables, catalogos, desagregarPor =
   const enColumnas = iDim >= 0 && desagregarEn === 'columnas';
 
   const columnas = [...new Set(variables.flatMap((v) => Object.values(v.columnas)))].map((c) => [c, indice(c)]);
-  const nuevoGrupo = (clave, unidad, categoria, catBruta) =>
-    ({ clave, unidad, categoria, catBruta, registros: 0, acum: new Map(columnas.map(([c]) => [c, new Acumulador()])) });
+  // Las preguntas de respuesta cerrada no se suman: se cuenta cuántos registros dio cada código.
+  const categoricas = [...new Set(variables.filter((v) => v.medida === 'categoria').map((v) => v.columna))]
+    .map((c) => [c, indice(c)]);
+  const nuevoGrupo = (clave, unidad, categoria, catBruta) => ({
+    clave, unidad, categoria, catBruta, registros: 0,
+    acum: new Map(columnas.map(([c]) => [c, new Acumulador()])),
+    conteos: new Map(categoricas.map(([c]) => [c, new Map()])),
+  });
   const grupos = new Map();
   // Con la desagregación en columnas, la fila de cada unidad necesita además su total sobre
   // TODOS sus registros: el mismo valor que daría la tabla sin desagregar, no una suma de
@@ -178,6 +239,11 @@ export function agregarTabla(tabla, filas, variables, catalogos, desagregarPor =
     for (const d of destinos) {
       d.registros++;
       for (const [c, i] of columnas) d.acum.get(c).agregar(f[i]);
+      for (const [c, i] of categoricas) {
+        const codigo = normalizarClave(f[i]); // «01» y «1» son la misma respuesta
+        const cuenta = d.conteos.get(c);
+        cuenta.set(codigo, (cuenta.get(codigo) ?? 0) + 1);
+      }
     }
   }
 
@@ -189,8 +255,13 @@ export function agregarTabla(tabla, filas, variables, catalogos, desagregarPor =
     return v.columnas[comp] ? g.acum.get(v.columnas[comp]).celda() : null;
   };
 
+  // Una variable de respuesta cerrada ya trae sus propias columnas (las respuestas), así que
+  // nunca entra en el cruce: la dimensión, si la hay, le abre filas.
+  const categorica = (v) => serieCategorica(v, orden, catalogos[v.columna]);
+
   if (!enColumnas) {
     return variables.map((v) => {
+      if (v.medida === 'categoria') return categorica(v);
       const comps = componentesDe(v);
       const valor = valorDe(v);
       return {
@@ -218,6 +289,7 @@ export function agregarTabla(tabla, filas, variables, catalogos, desagregarPor =
   const unidades = [...totales.values()].sort((a, b) => colador.compare(a.clave, b.clave));
 
   return variables.map((v) => {
+    if (v.medida === 'categoria') return categorica(v);
     const propias = v.medida === 'registros' ? [] : componentesDe(v).filter((c) => v.columnas[c]);
     const etiquetas = { ...ETIQUETAS_BASE, ...Object.fromEntries((v.desglose ?? []).map((d) => [d.clave, d.etiqueta])) };
     const { desglose, celdas } = columnasEnCruce(categorias, propias, etiquetas);

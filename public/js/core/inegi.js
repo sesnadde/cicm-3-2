@@ -30,9 +30,11 @@ const esSumable = (codigo) => codigo.startsWith('0-999999999999999') || esMarca(
 /**
  * Quita el periodo: "Personal adscrito …, según sexo, al cierre del año 2024." → "Personal adscrito …, según sexo".
  * Se conserva "según …" porque distingue tablas con el mismo sujeto (m1s1p8 vs m1s1p9).
+ * "al momento de la aplicación del cuestionario" también es el momento de referencia, no parte
+ * del asunto: sin quitarlo, toda pregunta de existencia arrastra cuarenta caracteres iguales.
  */
 export function tituloCorto(contenido) {
-  const corte = contenido.search(/,\s+(al cierre|durante)\b/i);
+  const corte = contenido.search(/,\s+(al cierre|al momento|durante)\b/i);
   return (corte > 0 ? contenido.slice(0, corte) : contenido).replace(/\.\s*$/, '').trim();
 }
 
@@ -132,11 +134,17 @@ function segmentoComun(etiquetas) {
   return comun ? primero : '';
 }
 
-/** Una variable sin categorías: sus columnas son las clásicas (total, hombres, mujeres…). */
+/**
+ * Una variable sin categorías: sus columnas son las clásicas (total, hombres, mujeres…).
+ *
+ * `pregunta` es el asunto de la tabla y `nombre` solo lo que distingue a esta variable dentro
+ * de ella: juntarlos daba nombres de doscientos caracteres que repetían la pregunta en cada
+ * fila de la matriz y en cada encabezado de las tablas descargadas.
+ */
 function variableSimple(nodo, tabla, titulo, sufijo = '') {
   const etiqueta = (nodo.clave || 'Total') + (nodo.marca ? ' (registros marcados)' : '') + sufijo;
   const primera = nodo.columnas.total ?? SEXOS.map((s) => nodo.columnas[s]).find(Boolean);
-  return { id: `${tabla}:${primera}`, tabla, etiqueta, nombre: `${titulo} – ${etiqueta}`, medida: 'suma', columnas: nodo.columnas };
+  return { id: `${tabla}:${primera}`, tabla, etiqueta, pregunta: titulo, nombre: etiqueta, medida: 'suma', columnas: nodo.columnas };
 }
 
 /**
@@ -185,7 +193,8 @@ function variablesDeFamilia(nodo, tabla, titulo) {
       id: `${tabla}:${id}`,
       tabla,
       etiqueta: `${etiqueta} (columnas: ${resumirEtiquetas(columnasDe.map((d) => d.etiqueta), 120)})`,
-      nombre: `${titulo} – ${etiqueta}`,
+      pregunta: titulo,
+      nombre: etiqueta,
       medida: 'suma',
       columnas,
       desglose: columnasDe,
@@ -203,12 +212,68 @@ function variablesDeFamilia(nodo, tabla, titulo) {
   return variables;
 }
 
+/** Columnas que identifican al registro, nunca una pregunta con respuestas. */
+const IDENTIFICADORAS = new Set(['cvegeo', 'cve_ent', 'numeral', 'nombre1']);
+
+/**
+ * Columnas de respuesta cerrada: las que no traen una cantidad sino un código de catálogo
+ * (1 Sí, 2 En proceso, 3 No, 9 No identificado…). En las tablas de entes del censo estatal son
+ * la pregunta misma: cada registro es una institución y la columna dice qué contestó.
+ */
+export const columnasCategoricas = (columnas, catalogos, unidad = { columna: null }) =>
+  columnas.filter((c) => {
+    if (IDENTIFICADORAS.has(c.columna) || c.columna === unidad.columna || esSumable(c.codigo)) return false;
+    const n = Object.keys(catalogos[c.columna] ?? {}).length;
+    return n >= 2 && n <= MAX_COLUMNAS;
+  });
+
+/**
+ * Una variable por cada pregunta de respuesta cerrada: sus columnas son las opciones del
+ * catálogo (Sí, No, No identificado…) y cada celda cuenta los registros que la contestaron.
+ * No es una desagregación: es el valor que se quiere ver de esa variable, y por eso se elige
+ * marcándola, igual que se marca una cantidad.
+ */
+function variablesCategoricas(tabla, titulo, columnas, catalogos, unidad) {
+  return columnasCategoricas(columnas, catalogos, unidad).map((c) => {
+    const catalogo = catalogos[c.columna];
+    const usadas = new Set();
+    const desglose = Object.entries(catalogo).map(([codigo, descrip]) => {
+      const etiqueta = descrip || `Código ${codigo}`;
+      return { clave: claveComponente(etiqueta, usadas), etiqueta, codigo };
+    });
+    const asunto = c.descripcion || c.columna;
+    return {
+      id: `${tabla}:@${c.columna}`,
+      tabla,
+      etiqueta: `${asunto} (respuestas: ${resumirEtiquetas(desglose.map((d) => d.etiqueta), 120)})`,
+      pregunta: titulo,
+      nombre: asunto,
+      medida: 'categoria',
+      // La columna del CSV cuyos códigos se cuentan; `columnas` queda vacío (no se suma nada).
+      columna: c.columna,
+      columnas: {},
+      desglose,
+    };
+  });
+}
+
+/** Dos columnas del diccionario pueden traer la misma DESCRIPCION: dentro de una tabla (que ya
+ * es la pregunta) el nombre tiene que seguir distinguiéndolas, y se le añade la columna. */
+function desempatarNombres(variables) {
+  const vistos = new Set();
+  for (const v of variables) {
+    if (vistos.has(v.nombre)) v.nombre = `${v.nombre} (${v.columna ?? v.id.split(':').pop()})`;
+    vistos.add(v.nombre);
+  }
+  return variables;
+}
+
 /**
  * Variables de una tabla de censo. Las columnas sumables que son categorías de una misma cosa
  * (tipo de sanción, rango de edad, grupo atendido…) se reconocen por su etiqueta y pasan a ser
  * columnas de una sola variable, igual que las respuestas de una pregunta de encuesta.
  */
-export function construirVariables(tabla, titulo, columnas) {
+export function construirVariables(tabla, titulo, columnas, catalogos = {}, unidad = { columna: null }) {
   const nodos = emparentar(agrupar(columnas));
   nodos.push(...familiasSinTotal(nodos));
   // Una variable no puede tener cientos de columnas: si se pasa, sus categorías vuelven a ser
@@ -219,8 +284,9 @@ export function construirVariables(tabla, titulo, columnas) {
     .filter((n) => n.hijos.length || (!n.padre && (n.columnas.total || SEXOS.some((s) => n.columnas[s]))))
     .sort((a, b) => a.orden - b.orden)
     .flatMap((n) => (n.hijos.length ? variablesDeFamilia(n, tabla, titulo) : variableSimple(n, tabla, titulo)));
-  variables.push({ id: `${tabla}:#registros`, tabla, etiqueta: 'Número de registros', nombre: `${titulo} – Número de registros`, medida: 'registros', columnas: {} });
-  return variables;
+  variables.push(...variablesCategoricas(tabla, titulo, columnas, catalogos, unidad));
+  variables.push({ id: `${tabla}:#registros`, tabla, etiqueta: 'Número de registros', pregunta: titulo, nombre: 'Número de registros', medida: 'registros', columnas: {} });
+  return desempatarNombres(variables);
 }
 
 function leerCatalogo(filas, nombre) {
@@ -279,17 +345,26 @@ function columnaDeEntidad(columnas, catalogos) {
 }
 
 function describirTabla({ clave, contenido, rutaDatos, columnas, catalogos }) {
-  const nombres = new Set(columnas.map((c) => c.columna));
   const colInst = columnas.find((c) => c.columna.startsWith('instadmi_') && catalogos[c.columna]);
   const colEnt = columnaDeEntidad(columnas, catalogos);
   const unidad = colEnt
     ? { tipo: 'estado', columna: colEnt }
     : colInst ? { tipo: 'institucion', columna: colInst.columna } : { tipo: 'nacional', columna: null };
+  const titulo = tituloCorto(contenido || clave);
+  const variables = construirVariables(clave, titulo, columnas, catalogos, unidad);
+  // Una pregunta de respuesta cerrada ya es una variable que se marca: solo sigue ofreciéndose
+  // como desagregación cuando la tabla trae cantidades que desglosar por ella (personal por
+  // sexo, presupuesto por tipo de trámite). En una tabla de puras preguntas —las de entes del
+  // censo estatal— la única desagregación que queda es la institución.
+  const hayCantidades = variables.some((v) => v.medida === 'suma');
+  const categoricas = new Set(columnasCategoricas(columnas, catalogos, unidad).map((c) => c.columna));
   const dimensiones = columnas
     .filter((c) => !['cve_ent', 'cvegeo', unidad.columna].includes(c.columna))
     .filter((c) => catalogos[c.columna] || c.columna === 'nombre1')
-    .map((c) => ({ columna: c.columna, etiqueta: c.descripcion || c.columna }));
-  const titulo = tituloCorto(contenido || clave);
+    .filter((c) => hayCantidades || !categoricas.has(c.columna))
+    // Sin catálogo (el nombre de la institución) las categorías son cientos: en columnas la
+    // tabla sería ilegible y rebasaría el tope, así que esa desagregación solo va en filas.
+    .map((c) => ({ columna: c.columna, etiqueta: c.descripcion || c.columna, soloFilas: !catalogos[c.columna] }));
   return {
     clave,
     contenido,
@@ -298,7 +373,7 @@ function describirTabla({ clave, contenido, rutaDatos, columnas, catalogos }) {
     nivel: unidad.tipo === 'estado' ? 'Estatal' : 'Federal',
     unidad,
     dimensiones,
-    variables: construirVariables(clave, titulo, columnas),
+    variables,
     rutaDatos,
   };
 }
