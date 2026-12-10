@@ -9,3 +9,6 @@ dist/
 .netlify/
 # Paquetes del INEGI de prueba: no se versionan (pesan varios MB)
 *.zip
+# Documentos de trabajo: no se versionan en el repositorio
+*.docx
+*.pdf
