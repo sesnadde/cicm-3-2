@@ -240,7 +240,10 @@ function pintarFicha(fuente) {
   ].filter(Boolean);
   const url = urlInegi(fuente, fuente.ediciones[0] ?? null);
 
-  ficha.replaceChildren(
+  // `replaceChildren` escribe como texto lo que no sea un nodo: una ficha sin nota o sin
+  // paquetes abiertos acababa mostrando la palabra «null». Los hijos que no existen se quitan
+  // antes de pasarlos (dentro de `el` ya se filtran, pero aquí los hijos van al elemento).
+  ficha.replaceChildren(...[
     el('div', { class: 'ficha-cabecera' },
       fuente.siglas && el('span', { class: 'ficha-siglas' }, fuente.siglas),
       el('h2', { class: 'ficha-titulo' }, fuente.nombre)),
@@ -266,7 +269,7 @@ function pintarFicha(fuente) {
     abiertos ? el('p', { class: 'ficha-abiertos' },
       `Ya tienes ${abiertos} paquete(s) de esta fuente abierto(s). `,
       el('button', { type: 'button', class: 'enlace', onclick: () => abrirSeleccion() }, 'Elegir variables sin cargar nada más')) : null,
-  );
+  ].filter(Boolean));
 }
 
 /** Zona de carga: bloqueada mientras no hay fuente, y con su texto cuando ya la hay. */
