@@ -6,6 +6,7 @@ import { abrirZip, ErrorZip } from '../public/js/core/zip.js';
 import { ErrorPaquete, construirVariables, tituloCorto } from '../public/js/core/inegi.js';
 import { Paquete } from '../public/js/core/paquete.js';
 import { claveEntidad } from '../public/js/core/entidades.js';
+import { ordenarDescendente } from '../public/js/core/agregacion.js';
 import { interpretarManual } from '../public/js/core/manual.js';
 import { calcularIndicador } from '../public/js/core/indicadores.js';
 import { celda, paqueteEstatal, paqueteEstatal2024, paqueteFederal } from './fixtures.js';
@@ -301,4 +302,19 @@ test('claveEntidad reconoce claves, nombres y alias', () => {
   assert.equal(claveEntidad('CDMX'), '09');
   assert.equal(claveEntidad('Estado de México'), '15');
   assert.equal(claveEntidad('Atlantis'), null);
+});
+
+test('ordenarDescendente: de mayor a menor y los que no traen cifra al final, por nombre', () => {
+  const renglones = [
+    { nombre: 'Zacatecas', celda: celda(10) },
+    { nombre: 'Yucatán', celda: celda(null, 'ND') },
+    { nombre: 'Colima', celda: celda(-4) },
+    { nombre: 'Aguascalientes', celda: undefined },
+    { nombre: 'Jalisco', celda: celda(97.5) },
+    { nombre: 'Durango', celda: celda(0) },
+  ];
+  assert.deepEqual(ordenarDescendente(renglones).map((r) => r.nombre),
+    ['Jalisco', 'Zacatecas', 'Durango', 'Colima', 'Aguascalientes', 'Yucatán']);
+  // No altera el arreglo que recibe: la tabla y la gráfica lo reutilizan.
+  assert.equal(renglones[0].nombre, 'Zacatecas');
 });

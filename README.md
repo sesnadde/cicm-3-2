@@ -232,10 +232,12 @@ Detalles que conviene saber:
    fórmulas con `+ - * / ^`, `redondear`, `raiz`, `ln`, `log`, `abs` y las columnas de cada
    variable (`A.total`, `A.mujeres`, `A.si`, `A.amonestacion_publica`…, según la variable);
    con variables estatales puede calcularse también por entidad, donde
-   además funcionan `suma`, `promedio`, `min` y `max`), **Mapa** (variables estatales; se baja en
-   SVG o PNG, **con o sin título**: sin él se quitan título, subtítulo y la banda que ocupan, para
-   pegarlo en un documento que ya los lleva, y la línea de la fuente se conserva) y, con
-   sesión de administración, **Guardar en base de datos**.
+   además funcionan `suma`, `promedio`, `min` y `max`), **Mapa** (variables estatales; la misma
+   ventana ofrece tres pestañas sobre los mismos valores —**Tabla**, **Mapa** y **Barras**, estas
+   dos últimas de mayor a menor y con el mismo color por clase—; el dibujo se baja en SVG o PNG,
+   **con o sin título**: sin él se quitan título, subtítulo y la banda que ocupan, para pegarlo en
+   un documento que ya los lleva, y la línea de la fuente se conserva; la tabla se baja en CSV o
+   Excel) y, con sesión de administración, **Guardar en base de datos**.
 5. Códigos del INEGI que se conservan: NA (no aplica), NSS (no cuenta con elementos para
    responder), ND (no disponible), NP (no publicable). `*` = suma parcial (se omitieron registros
    NSS/ND/NP); `—` = la fuente no trae ese dato.

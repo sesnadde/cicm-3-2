@@ -608,9 +608,22 @@ textarea.campo { font-family: var(--mono); font-size: 0.85rem; resize: vertical;
 .opcion-variable input { width: 16px; height: 16px; margin-top: 3px; flex: none; accent-color: var(--carmesi); cursor: pointer; }
 .advertencias { color: var(--oro-texto); background: #faf5e9; border-radius: var(--radio); padding: 10px 14px; font-size: 0.84rem; }
 
-/* Mapa */
-.mapa { position: relative; margin-top: 8px; border: 1px solid var(--linea); border-radius: 14px; overflow: hidden; }
-.mapa svg { width: 100%; height: auto; display: block; }
+/* Pestañas de vista: la misma información como tabla, mapa o barras (un selector segmentado,
+   no una navegación: cambian el dibujo, no la sección). */
+.pestanas { display: flex; gap: 2px; width: fit-content; margin-top: 4px; padding: 3px; background: var(--superficie-2); border: 1px solid var(--linea); border-radius: 10px; }
+.pestana {
+  background: transparent; border: 0; border-radius: 8px; padding: 7px 18px;
+  font: inherit; font-size: 0.88rem; color: var(--tenue); cursor: pointer; transition: background 0.15s, color 0.15s;
+}
+.pestana:hover { color: var(--tinta); }
+.pestana[aria-selected="true"] { background: var(--superficie); color: var(--carmesi); font-weight: 600; box-shadow: var(--sombra-sm); }
+
+/* Mapa y gráfica de barras: el mismo marco, para que al cambiar de pestaña no salte nada */
+.grafico { position: relative; margin-top: 8px; border: 1px solid var(--linea); border-radius: 14px; overflow: hidden; }
+.grafico svg { width: 100%; height: auto; display: block; }
+.grafico rect[tabindex]:hover, .grafico rect[tabindex]:focus { opacity: 0.82; outline: none; }
+.tabla-entidad { margin-top: 8px; }
+.tabla-entidad .clave { color: var(--tenue); font-variant-numeric: tabular-nums; width: 64px; }
 .mapa path.estado { stroke: #fff; stroke-width: 0.8; cursor: default; transition: opacity 0.15s; }
 .mapa path.estado:hover, .mapa path.estado:focus { stroke: var(--tinta); stroke-width: 1.6; outline: none; }
 .tooltip {

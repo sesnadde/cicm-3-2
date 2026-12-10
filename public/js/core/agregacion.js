@@ -128,6 +128,21 @@ export const etiquetaTotal = (nivel) => ({ Estatal: 'Estados Unidos Mexicanos', 
 const colador = new Intl.Collator('es', { numeric: true });
 
 /**
+ * Renglones [{ nombre, celda }] de mayor a menor por su cifra, para la tabla y la gráfica de
+ * barras por entidad: lo que se compara se lee de corrido, sin buscar el valor más alto.
+ * Los que no traen cifra (un código del INEGI o nada) van al final, en orden alfabético: no
+ * tienen lugar en una escala, pero tampoco desaparecen.
+ */
+export const ordenarDescendente = (renglones) => [...renglones].sort((a, b) => {
+  const x = a.celda?.v;
+  const y = b.celda?.v;
+  if (x == null && y == null) return colador.compare(a.nombre, b.nombre);
+  if (x == null) return 1;
+  if (y == null) return -1;
+  return y - x;
+});
+
+/**
  * Serie de una variable de respuesta cerrada: una columna por respuesta y, en cada celda, cuántos
  * registros (instituciones) la contestaron. «total» son todos los registros de la unidad, que es
  * el denominador natural de un indicador (A.si / A.total * 100).

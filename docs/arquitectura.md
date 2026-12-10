@@ -18,7 +18,7 @@ Navegador (perfil usuario y administrador)                 Servidor Node.js (Exp
 │   │              agregación                  │            │                              │
 │   ├─ core/indicadores.js, viabilidad.js,     │  JSON      │ /api/sesion  (Supabase Auth)  │
 │   │         exportar.js                      │            │ /api/series  (tabla series)   │
-│   ├─ mapa.js (SVG coroplético)               │───────────►│                              │
+│   ├─ mapa.js (SVG: coroplético y barras)     │───────────►│                              │
 │   └─ caché temporal: sessionStorage          │            └──────────────┬───────────────┘
 └──────────────────────────────────────────────┘                           │ HTTPS (service_role)
           El ZIP nunca sale del navegador                          ┌───────▼────────┐

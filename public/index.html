@@ -434,7 +434,7 @@
   </dialog>
 
   <dialog id="dlg-mapa" class="dialogo dialogo-ancho" aria-labelledby="dlg-mapa-titulo">
-    <h2 id="dlg-mapa-titulo">Mapa por entidad federativa</h2>
+    <h2 id="dlg-mapa-titulo">Por entidad federativa</h2>
     <div class="fila-campos">
       <label class="etiqueta">Valor
         <select class="campo" id="mapa-componente"></select>
@@ -442,26 +442,37 @@
       <label class="etiqueta crece" id="mapa-categoria-etiqueta" hidden>Categoría
         <select class="campo" id="mapa-categoria"></select>
       </label>
-      <label class="etiqueta">Encabezado
+      <label class="etiqueta" id="mapa-encabezado-etiqueta">Encabezado
         <select class="campo" id="mapa-con-titulo">
           <option value="si">Con título</option>
           <option value="no">Sin título</option>
         </select>
       </label>
-      <button type="button" class="globo-boton globo-boton-campo" aria-expanded="false" aria-controls="globo-encabezado" aria-label="Ver qué cambia al descargar el mapa sin título">?</button>
+      <button type="button" class="globo-boton globo-boton-campo" id="mapa-encabezado-ayuda" aria-expanded="false" aria-controls="globo-encabezado" aria-label="Ver qué cambia al descargar sin título">?</button>
       <div class="globo globo-encabezado" id="globo-encabezado" role="dialog" aria-labelledby="globo-encabezado-titulo" hidden>
         <h3 class="globo-titulo" id="globo-encabezado-titulo">Con título o sin título</h3>
-        <p><strong>«Sin título»</strong> quita el título y el subtítulo (y la banda que ocupan) para pegar el mapa en un documento o una lámina que ya los lleva.</p>
+        <p><strong>«Sin título»</strong> quita el título y el subtítulo (y la banda que ocupan) para pegar el mapa o la gráfica en un documento o una lámina que ya los lleva.</p>
         <p class="globo-nota">La línea de la fuente se conserva siempre: es la cita del dato.</p>
         <p class="globo-nota">Se descarga tal como se ve aquí, lo mismo en SVG que en PNG.</p>
       </div>
     </div>
-    <div class="mapa" id="mapa"></div>
+    <div class="pestanas" id="pestanas-vista" role="tablist" aria-label="Forma de ver los datos">
+      <button type="button" class="pestana" role="tab" id="pestana-tabla" data-vista="tabla" aria-selected="false" aria-controls="tabla-entidad">Tabla</button>
+      <button type="button" class="pestana" role="tab" id="pestana-mapa" data-vista="mapa" aria-selected="true" aria-controls="mapa">Mapa</button>
+      <button type="button" class="pestana" role="tab" id="pestana-barras" data-vista="barras" aria-selected="false" aria-controls="barras">Barras</button>
+    </div>
+    <div class="grafico mapa" id="mapa" role="tabpanel" aria-labelledby="pestana-mapa"></div>
+    <div class="grafico" id="barras" role="tabpanel" aria-labelledby="pestana-barras" hidden></div>
+    <div class="tabla-contenedor tabla-entidad" id="tabla-entidad" role="tabpanel" aria-labelledby="pestana-tabla" hidden></div>
     <div class="pie">
       <button type="button" class="boton-gris" data-cerrar>Cerrar</button>
-      <span class="pie-grupo">
+      <span class="pie-grupo" id="mapa-descargas-imagen">
         <button type="button" class="boton-gris" id="btn-mapa-svg">Descargar SVG</button>
         <button type="button" class="boton-primario" id="btn-mapa-png">Descargar PNG</button>
+      </span>
+      <span class="pie-grupo" id="mapa-descargas-tabla" hidden>
+        <button type="button" class="boton-gris" id="btn-entidad-csv">Descargar CSV</button>
+        <button type="button" class="boton-primario" id="btn-entidad-xlsx">Descargar Excel</button>
       </span>
     </div>
   </dialog>

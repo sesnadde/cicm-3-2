@@ -3,8 +3,8 @@
 import { $, el, aviso, celdaValor, descargar, fechaArchivo, mostrarTooltip, normalizar, ocultarTooltip, recortar, vigilarDialogos } from './ui.js';
 import { cargarZip, calcular, descartarPaquete } from './procesador.js';
 import { calcularIndicador, calcularIndicadorTotal } from './core/indicadores.js';
-import { columnasConDatos, componentesDe, componentesPresentes, etiquetaTotal, etiquetasComponentes, nombreCompleto, resumenDe } from './core/agregacion.js';
-import { aCsv, aXlsx, filasAnchas, filasLargas } from './core/exportar.js';
+import { columnasConDatos, componentesDe, componentesPresentes, etiquetaTotal, etiquetasComponentes, nombreCompleto, ordenarDescendente, resumenDe } from './core/agregacion.js';
+import { aCsv, aXlsx, filasAnchas, filasLargas, valorExportable } from './core/exportar.js';
 import {
   CASOS_EJEMPLO, CITA, CRITERIOS, ESCALA, PUNTAJE_MAXIMO,
   criteriosRespondidos, esCalificacion, estaCompleta, filasDetalle, filasMatriz, nuevaEvaluacion, porcentajeViabilidad, puntajeTotal,
@@ -12,7 +12,7 @@ import {
 import { ENTIDADES } from './core/entidades.js';
 import { CLASES, fuentePorId, fuentesDeClase, OTRA_FUENTE, reconocerFuente, revisarPaquete, urlInegi } from './core/fuentes.js';
 import { interpretarManual } from './core/manual.js';
-import { dibujarMapa, svgComoPng, svgComoTexto } from './mapa.js';
+import { dibujarBarras, dibujarMapa, svgComoPng, svgComoTexto } from './mapa.js';
 import { zipSync } from '../vendor/fflate.js';
 import * as api from './api.js';
 
@@ -1547,28 +1547,112 @@ async function abrirMapa(serie) {
   $('#mapa-categoria').replaceChildren(...categorias.map((c) => el('option', { value: c }, c || '(sin categoría)')));
   $('#mapa-categoria-etiqueta').hidden = categorias.length < 2;
   $('#mapa-con-titulo').value = 'si'; // cada mapa se abre con su encabezado puesto
-  mapaActual = { serie, etiquetas };
+  mapaActual = { serie, etiquetas, vista: 'mapa' }; // y siempre en la pestaña del mapa
+  marcarPestanaVista();
   $('#dlg-mapa').showModal();
   await redibujarMapa();
 }
 
+/** Recalcula los valores de la entidad con el componente y la categoría elegidos. */
 async function redibujarMapa() {
-  const { serie } = mapaActual;
+  const { serie, etiquetas } = mapaActual;
   const comp = $('#mapa-componente').value;
   const cat = $('#mapa-categoria').value;
-  const valores = new Map(serie.filas.filter((f) => (f.categoria ?? '') === cat && ENTIDADES[f.clave]).map((f) => [f.clave, f[comp]]));
-  const subtitulo = [mapaActual.etiquetas[comp] ?? comp, cat, serie.anio].filter(Boolean).join(' · ');
+  mapaActual.comp = comp;
+  mapaActual.valores = new Map(serie.filas.filter((f) => (f.categoria ?? '') === cat && ENTIDADES[f.clave]).map((f) => [f.clave, f[comp]]));
+  mapaActual.subtitulo = [etiquetas[comp] ?? comp, cat, serie.anio].filter(Boolean).join(' · ');
   // Lo que se ve es lo que se descarga: el encabezado se quita del propio dibujo, no al exportar.
   mapaActual.conTitulo = $('#mapa-con-titulo').value !== 'no';
-  mapaActual.svg = await dibujarMapa($('#mapa'), {
-    titulo: nombreCompleto(serie), subtitulo, fuente: serie.fuente ?? '', valores, conTitulo: mapaActual.conTitulo,
-  });
+  await pintarVistaEntidad();
 }
+
+/**
+ * Pinta la pestaña activa con esos mismos valores: el mapa, la gráfica de barras o la tabla.
+ * Las tres ordenan y colorean igual, así que cambiar de pestaña no cambia lo que dicen los datos,
+ * solo cómo se leen. El pie cambia con la vista: una imagen se descarga en SVG o PNG y una tabla,
+ * en CSV o Excel.
+ */
+async function pintarVistaEntidad() {
+  const { serie, valores, subtitulo, conTitulo, vista } = mapaActual;
+  const dibujo = { titulo: nombreCompleto(serie), subtitulo, fuente: serie.fuente ?? '', valores, conTitulo };
+  const esTabla = vista === 'tabla';
+  $('#mapa').hidden = vista !== 'mapa';
+  $('#barras').hidden = vista !== 'barras';
+  $('#tabla-entidad').hidden = !esTabla;
+  // El encabezado solo existe en el dibujo; una tabla no lo lleva.
+  $('#mapa-encabezado-etiqueta').hidden = esTabla;
+  $('#mapa-encabezado-ayuda').hidden = esTabla;
+  $('#mapa-descargas-imagen').hidden = esTabla;
+  $('#mapa-descargas-tabla').hidden = !esTabla;
+  if (vista === 'mapa') mapaActual.svg = await dibujarMapa($('#mapa'), dibujo);
+  else if (vista === 'barras') mapaActual.svg = dibujarBarras($('#barras'), dibujo);
+  else pintarTablaEntidad();
+}
+
+/** Renglones de la vista, siempre de mayor a menor. */
+const renglonesVista = () => ordenarDescendente(Object.entries(ENTIDADES)
+  .map(([clave, nombre]) => ({ clave, nombre, celda: mapaActual.valores.get(clave) })));
+
+function pintarTablaEntidad() {
+  const { comp, etiquetas } = mapaActual;
+  const tabla = el('table', { class: 'tabla-datos' },
+    el('thead', {}, el('tr', {},
+      el('th', {}, 'Clave'),
+      el('th', {}, 'Entidad federativa'),
+      el('th', { class: 'num' }, etiquetas[comp] ?? comp))),
+    el('tbody', {}, renglonesVista().map((r) => el('tr', { class: 'fila-valor' },
+      el('td', { class: 'clave' }, r.clave),
+      el('td', {}, r.nombre),
+      celdaValor(r.celda)))));
+  $('#tabla-entidad').replaceChildren(tabla);
+}
+
+/** La descarga de la tabla conserva la cita del dato: sin ella la cifra no se puede reutilizar. */
+const filasVista = () => {
+  const { serie, comp, etiquetas } = mapaActual;
+  return [
+    ['Clave', 'Entidad federativa', etiquetas[comp] ?? comp, 'Variable', 'Año', 'Fuente'],
+    ...renglonesVista().map((r) => [r.clave, r.nombre, valorExportable(r.celda), nombreCompleto(serie), serie.anio ?? '', serie.fuente ?? '']),
+  ];
+};
+
+function marcarPestanaVista() {
+  for (const b of document.querySelectorAll('#pestanas-vista .pestana')) {
+    b.setAttribute('aria-selected', String(b.dataset.vista === mapaActual.vista));
+  }
+}
+
+async function cambiarVistaEntidad(vista) {
+  if (!mapaActual || vista === mapaActual.vista) return;
+  mapaActual.vista = vista;
+  marcarPestanaVista();
+  await pintarVistaEntidad();
+}
+$('#pestanas-vista').addEventListener('click', (e) => {
+  const boton = e.target.closest('[data-vista]');
+  if (boton) cambiarVistaEntidad(boton.dataset.vista);
+});
+// Flechas entre pestañas, como en cualquier barra de pestañas: el foco se mueve y la vista cambia.
+$('#pestanas-vista').addEventListener('keydown', (e) => {
+  const paso = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!paso) return;
+  const botones = [...document.querySelectorAll('#pestanas-vista .pestana')];
+  const i = botones.indexOf(e.target);
+  if (i < 0) return;
+  e.preventDefault();
+  const destino = botones[(i + paso + botones.length) % botones.length];
+  destino.focus();
+  cambiarVistaEntidad(destino.dataset.vista);
+});
+
 $('#mapa-componente').addEventListener('change', redibujarMapa);
 $('#mapa-categoria').addEventListener('change', redibujarMapa);
 $('#mapa-con-titulo').addEventListener('change', redibujarMapa);
 /** El nombre del archivo distingue las dos versiones: suelen descargarse las dos. */
-const nombreMapa = (ext) => nombreArchivo(mapaActual.conTitulo ? 'mapa' : 'mapa-sin-titulo', ext);
+const nombreMapa = (ext) => {
+  const base = mapaActual.vista === 'barras' ? 'barras' : 'mapa';
+  return nombreArchivo(mapaActual.conTitulo ? base : `${base}-sin-titulo`, ext);
+};
 $('#btn-mapa-svg').addEventListener('click', () => descargar(nombreMapa('svg'), svgComoTexto(mapaActual.svg), 'image/svg+xml'));
 $('#btn-mapa-png').addEventListener('click', async () => {
   try {
@@ -1577,6 +1661,8 @@ $('#btn-mapa-png').addEventListener('click', async () => {
     aviso(err.message, 'error');
   }
 });
+$('#btn-entidad-csv').addEventListener('click', () => descargarTabla(filasVista(), 'por-entidad', 'Por entidad', 'csv'));
+$('#btn-entidad-xlsx').addEventListener('click', () => descargarTabla(filasVista(), 'por-entidad', 'Por entidad', 'xlsx'));
 
 // ---------------------------------------------------------------------------
 // Base de datos: guardar (administración) y consultar series guardadas
